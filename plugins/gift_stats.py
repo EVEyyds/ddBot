@@ -327,7 +327,7 @@ class GiftStatsPlugin:
         if kind == "guard":
             text = f"感谢{uname}的{gift_name}x{num} 共{battery}电池"
         elif kind == "sc":
-            text = f"感谢{uname}的醒目留言x{num} 共{battery}电池"
+            text = f"感谢{uname}的醒目留言 共{battery}电池"
         elif is_blind:
             sign = "赚" if bb_profit >= 0 else "亏"
             text = (f"感谢{uname}的{gift_name}x{num} 共{battery}电池 "
