@@ -145,6 +145,20 @@ def main() -> int:
     )
     icon = pystray.Icon("ddBot", _make_icon_image(), "ddBot — B站直播间AI弹幕机器人",
                         menu)
+
+    # Windows 的原生菜单不会自动重算动态文字,定时刷新
+    # (Web 改房间号/重启 bot 后,托盘菜单的房间号才能跟着变)
+    def _menu_refresher():
+        import time
+        while icon.visible:
+            try:
+                icon.update_menu()
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(3)
+
+    threading.Thread(target=_menu_refresher, daemon=True,
+                     name="ddbot-menu-refresh").start()
     icon.run()
     # 托盘退出后,若后台线程仍卡住(极端情况),强制结束
     if state.thread is not None and state.thread.is_alive():
