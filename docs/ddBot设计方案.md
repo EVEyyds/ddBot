@@ -469,7 +469,7 @@ CREATE TABLE IF NOT EXISTS gift_events (
   **按字数硬切两条**(前 20 字一条、剩余一条,剩余仍超 20 则截断),
   两条经 OutboundQueue 串行发送(自动带 1.2 秒间隔)
 - **播报模板(用户定稿)**:
-  - 普通付费礼物(单个):`感谢【{uname}】的【{gift_name}】。`
+  - 普通付费礼物(单个):`感谢{uname}的{gift_name}`
   - 多个/连击(合并后数量 >1):`感谢【{uname}】的【{gift_name}】x【{N}】`
   - 盲盒:`感谢【{uname}】的【{gift_name}】x【{N}】 赚/亏【{金额}】元`
     (赚/亏按正负自动选择)

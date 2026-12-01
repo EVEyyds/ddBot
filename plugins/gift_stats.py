@@ -328,7 +328,7 @@ class GiftStatsPlugin:
         elif num > 1:
             text = f"感谢{uname}的{gift_name}x{num}"
         else:
-            text = f"感谢{uname}的{gift_name}。"
+            text = f"感谢{uname}的{gift_name}"
 
         logger.info("[礼物播报] %s", text)
         # 超 20 字硬切两条(前 20 字一条,剩余一条,仍超则截断)
