@@ -153,6 +153,8 @@ def _server_thread() -> None:
             logger.info("托盘菜单回调已挂载(事件驱动刷新可用)")
         except Exception as exc:  # noqa: BLE001
             logger.error("托盘菜单回调挂载失败: %r", exc)
+        # 装配完成,立即按实际房间号重建一次菜单(不等轮询、不等手动保存)
+        _rebuild_menu_now()
         # 启动完成,自动打开一次管理页面(仅托盘版;控制台模式不弹浏览器)
         try:
             import os
