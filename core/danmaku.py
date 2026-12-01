@@ -49,30 +49,61 @@ def _parse_danmaku(event: dict) -> Optional[tuple[int, str, str]]:
 def _reply_to_uid(event: dict) -> int:
     """弹幕"回复"了某条消息时,取被回复者的 uid。
 
-    B 站的"回复弹幕"有三种表现,都要识别(否则有时识别不出来):
-    1. info[0][id] 带 dms=REPLY 前缀 → 这是回复链路的消息 id,但
-       info[3](reply 数据)里才有真正的信息;
-    2. info[3] 存在且形如 [mid, uname, uid, …];
-    3. info[9] 的 JSON 串里 reply_mid / reply_uname(新版常见)。
+    真实报文结构(2026-12 抓包验证,房间 23878190 回复弹幕):
+    - 回复关系在 info[0][15].extra(JSON 串)里:
+      extra.reply_mid = 被回复者 uid(int,可能是超 2^31 的大数),
+      extra.reply_uname = 被回复者昵称,extra.show_reply = true
+    - info[3] 是空列表 [](旧版回复结构,现在没有数据)
+    - info[9] 是 {"ct","ts"},与回复无关
 
     取不到返回 0(不是回复)。
     """
     data = event.get("data", {})
     info = data.get("info") if isinstance(data, dict) else None
-    if not isinstance(info, list) or len(info) < 4:
+    if not isinstance(info, list) or not info:
         return 0
 
-    # 形态 2:info[3] = [mid, uname, uid, ...]
-    reply_info = info[3]
-    if isinstance(reply_info, list) and len(reply_info) >= 3:
-        try:
-            ru = int(reply_info[2])
-        except (TypeError, ValueError):
-            ru = 0
-        if ru > 0:
-            return ru
+    # 主路径:info[0][15].extra(JSON 串)里的 reply_mid / reply_uinfo.uid
+    head = info[0]
+    if isinstance(head, list) and len(head) > 15:
+        extra_raw = head[15]
+        if isinstance(extra_raw, dict):
+            extra_raw = extra_raw.get("extra")
+        if isinstance(extra_raw, str):
+            try:
+                extra_raw = json.loads(extra_raw)
+            except (ValueError, TypeError):
+                extra_raw = None
+        if isinstance(extra_raw, dict):
+            for key in ("reply_mid", "reply_uid"):
+                try:
+                    ru = int(extra_raw.get(key) or 0)
+                except (TypeError, ValueError):
+                    ru = 0
+                if ru > 0:
+                    return ru
+            # 兜底:reply_uinfo.uid
+            uinfo = extra_raw.get("reply_uinfo")
+            if isinstance(uinfo, dict):
+                try:
+                    ru = int(uinfo.get("uid") or 0)
+                except (TypeError, ValueError):
+                    ru = 0
+                if ru > 0:
+                    return ru
 
-    # 形态 3:info[9] JSON 串里的 reply_mid / reply_uname
+    # 旧版兼容:info[3] = [mid, uname, uid, ...](部分老客户端仍是此结构)
+    if len(info) > 3:
+        reply_info = info[3]
+        if isinstance(reply_info, list) and len(reply_info) >= 3:
+            try:
+                ru = int(reply_info[2])
+            except (TypeError, ValueError):
+                ru = 0
+            if ru > 0:
+                return ru
+
+    # 旧版兼容:info[9] JSON 串
     if len(info) > 9:
         extra = info[9]
         if isinstance(extra, str):
@@ -88,11 +119,6 @@ def _reply_to_uid(event: dict) -> int:
                     ru = 0
                 if ru > 0:
                     return ru
-
-    # 形态 1:dms 前缀说明是回复,但拿不到对象 → 至少标出来
-    head = info[0]
-    if isinstance(head, list) and str(head[0]).startswith("dms="):
-        return -1   # 回复链路但无法定位对象
     return 0
 
 
