@@ -133,32 +133,37 @@ def main() -> int:
                                     name="ddbot-server")
     state.thread.start()
 
-    def _room_label(*args) -> str:
-        # *args 兼容 pystray 不同版本的回调签名
-        return state.room_label
+    def _build_menu() -> pystray.Menu:
+        """每次构建新 Menu 对象,房间号作为静态字符串直接写死。
+        pystray/Win32 的动态文字+update_menu() 存在"不点击一次就不重算"
+        的怪癖,整体重建是最可靠的方式。"""
+        return pystray.Menu(
+            pystray.MenuItem(state.room_label, None, enabled=False),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("打开管理后台", _open_panel, default=True),
+            pystray.MenuItem("退出", _exit_app),
+        )
 
-    menu = pystray.Menu(
-        pystray.MenuItem(_room_label, None, enabled=False),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem("打开管理后台", _open_panel, default=True),
-        pystray.MenuItem("退出", _exit_app),
-    )
     icon = pystray.Icon("ddBot", _make_icon_image(), "ddBot — B站直播间AI弹幕机器人",
-                        menu)
+                        _build_menu())
 
-    # Windows 的原生菜单不会自动重算动态文字,定时刷新
-    # (Web 改房间号/重启 bot 后,托盘菜单的房间号才能跟着变)
-    def _menu_refresher():
+    # 监视房间号变化:变了就整体重建菜单(1 秒内生效,无需任何点击)
+    def _menu_sync():
         import time
+        last = state.room_label
         while icon.visible:
-            try:
-                icon.update_menu()
-            except Exception:  # noqa: BLE001
-                pass
-            time.sleep(3)
+            time.sleep(1)
+            cur = state.room_label
+            if cur != last:
+                last = cur
+                try:
+                    icon.menu = _build_menu()
+                    icon.update_menu()
+                except Exception:  # noqa: BLE001 — 刷新失败下一轮再试
+                    pass
 
-    threading.Thread(target=_menu_refresher, daemon=True,
-                     name="ddbot-menu-refresh").start()
+    threading.Thread(target=_menu_sync, daemon=True,
+                     name="ddbot-menu-sync").start()
     icon.run()
     # 托盘退出后,若后台线程仍卡住(极端情况),强制结束
     if state.thread is not None and state.thread.is_alive():
