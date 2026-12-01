@@ -323,18 +323,19 @@ class GiftStatsPlugin:
                   num: int, yuan: float, *, is_blind: bool, bb_profit: float) -> None:
         if not self._cfg.gift_stats.announce_enabled:
             return
+        battery = int(yuan * 10)   # 1 元 = 10 电池 = 1000 金瓜子
         if kind == "guard":
-            text = f"感谢{uname}的{gift_name}x{num}"
+            text = f"感谢{uname}的{gift_name}x{num} 共{battery}电池"
         elif kind == "sc":
-            text = f"感谢{uname}的醒目留言x{num}"
+            text = f"感谢{uname}的醒目留言x{num} 共{battery}电池"
         elif is_blind:
             sign = "赚" if bb_profit >= 0 else "亏"
-            text = (f"感谢{uname}的{gift_name}x{num} "
+            text = (f"感谢{uname}的{gift_name}x{num} 共{battery}电池 "
                     f"{sign}{abs(bb_profit):.1f}元")
         elif num > 1:
-            text = f"感谢{uname}的{gift_name}x{num}"
+            text = f"感谢{uname}的{gift_name}x{num} 共{battery}电池"
         else:
-            text = f"感谢{uname}的{gift_name}"
+            text = f"感谢{uname}的{gift_name} 共{battery}电池"
 
         logger.info("[礼物播报] %s", text)
         # 超 20 字硬切两条(前 20 字一条,剩余一条,仍超则截断)

@@ -469,10 +469,10 @@ CREATE TABLE IF NOT EXISTS gift_events (
   **按字数硬切两条**(前 20 字一条、剩余一条,剩余仍超 20 则截断),
   两条经 OutboundQueue 串行发送(自动带 1.2 秒间隔)
 - **播报模板(用户定稿)**:
-  - 普通付费礼物(单个):`感谢{uname}的{gift_name}`
-  - 多个/连击(合并后数量 >1):`感谢【{uname}】的【{gift_name}】x【{N}】`
-  - 盲盒:`感谢【{uname}】的【{gift_name}】x【{N}】 赚/亏【{金额}】元`
-    (赚/亏按正负自动选择)
+  - 普通付费礼物(单个):`感谢{uname}的{gift_name} 共{battery}电池`
+  - 多个/连击(合并后数量 >1):`感谢{uname}的{gift_name}x{N} 共{battery}电池`
+  - 盲盒:`感谢{uname}的{gift_name}x{N} 共{battery}电池 赚/亏{金额}元`
+    (赚/亏按正负自动选择;电池 = 金瓜子÷100,10 电池 = 1 元)
 - 播报 reply_uid=None(不 @、不受用户冷却限制),仍走全局发送队列限流
 
 ### A.5 价格缓存
