@@ -30,7 +30,7 @@ reply:
   max_reply_len: 20
 
 outbound:
-  send_interval_seconds: 1.2
+  send_interval_seconds: 3.0   # B 站发弹幕有服务端冷却,低于 1 秒会被静默拦截
   queue_size: 20
   dry_run: false            # 演练模式=true 只记录不发送
 

@@ -97,7 +97,7 @@ DanmakuClient ──归一化为 Event──▶ PluginManager.dispatch(event)
    │        queue.put(OutboundMessage)
    ▼
 OutboundQueue(单消费者 worker)
-   │  冷却检查 → 长度截短 → 间隔≥1.2s → 失败重试
+   │  冷却检查 → 长度截短 → 间隔≥3s(防 B 站风控) → 失败重试
    ▼
 LiveRoom.send_danmaku() ──▶ B站直播间
 ```
@@ -167,7 +167,7 @@ worker 循环逻辑(全部参数可配,默认值参考 Ayabot 实测):
 4. **长度截短**:>20 字时按句号/逗号切,取放得下的最完整句子(不硬截断)
 5. 发送 `LiveRoom.send_danmaku(danmaku, reply_mid=…)`;失败重试 1 次,再失败记日志丢弃
 6. 失败信息含"登录失效"特征码 → 置 `BotStatus.needs_login=True`,Web 页面提示重扫
-7. 消息间强制间隔 `send_interval`(默认 1.2s)
+7. 消息间强制间隔 `send_interval`(默认 3s,B 站服务端冷却约 1 条/秒,过密会被静默拦截)
 8. 队列容量 20,满了丢最旧(弹幕场景旧消息过期就没价值了)
 
 #### `core/plugin.py` — 插件系统
@@ -362,7 +362,7 @@ reply:
   max_reply_len: 20
 
 outbound:
-  send_interval_seconds: 1.2
+  send_interval_seconds: 3.0
   queue_size: 20
 
 web:
@@ -467,7 +467,7 @@ CREATE TABLE IF NOT EXISTS gift_events (
 - 键 = (uid, gift_name);防抖窗口 2 秒,窗口内同键事件累计并重置计时器
 - **短播报原则**:模板按"单条 ≤20 字"设计;超出 20 字不做语义切分,
   **按字数硬切两条**(前 20 字一条、剩余一条,剩余仍超 20 则截断),
-  两条经 OutboundQueue 串行发送(自动带 1.2 秒间隔)
+  两条经 OutboundQueue 串行发送(自动带 3 秒间隔(风控退避时更长))
 - **播报模板(用户定稿)**:
   - 普通付费礼物(单个):`感谢{uname}的{gift_name} 共{battery}电池`
   - 多个/连击(合并后数量 >1):`感谢{uname}的{gift_name}x{N} 共{battery}电池`
