@@ -1,0 +1,22 @@
+# 凭据与本地数据(含 API Key / B 站登录态,严禁提交)
+config.yaml
+credential.json
+accounts/
+data/
+*.log
+qr.png
+qrcode_fail_debug.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 打包产物
+build/
+dist/
+*.spec
+
+# 参考仓库(本地对照用)
+Ayabot/

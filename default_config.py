@@ -1,0 +1,41 @@
+"""首次运行时释放的默认配置(exe 旁边没有 config.yaml 时使用)。
+
+注意:这里不含任何密钥——默认配置是给"把 exe 拿到别处用"的人准备的,
+API Key 和直播间号由用户自己填;开发者机器上已有 config.yaml,不受影响。
+"""
+
+DEFAULT_CONFIG_YAML = """\
+bot:
+  room_id: 0                # 你的直播间号
+  bot_name: ddBot           # 触发词:弹幕包含此词即回复
+  account_uid: ''           # 使用的 B 站账号 uid(空=自动选择)
+
+llm:
+  active: ''                # 当前启用的 API 配置名
+  apis: {}
+  temperature: 0.7
+  max_tokens: 500
+  system_prompt: 你是{bot_name},直播间里可爱幽默的聊天助手,回复简短自然,像真人聊天一样。
+  prompt_suffix: ''         # 提示词附加段,留空=内置默认(18字限制+防注入)
+
+reply:
+  keyword_enabled: true
+  random_enabled: true
+  random_probability: 0.05
+  random_min_interval_seconds: 60
+  keyword_random_cooldown_seconds: 60
+  group_context_messages: 6
+  user_cooldown_seconds: 60
+  at_enabled: true
+  max_reply_len: 20
+
+outbound:
+  send_interval_seconds: 1.2
+  queue_size: 20
+  dry_run: false            # 演练模式=true 只记录不发送
+
+web:
+  host: 127.0.0.1           # 改 0.0.0.0 供局域网访问,必须设置密码
+  port: 19800
+  password: ''
+"""

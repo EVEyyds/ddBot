@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ddBot 管理后台</title>
+<style>
+:root { --bg:#0f172a; --card:#1e293b; --line:#334155; --fg:#e2e8f0; --dim:#94a3b8; --ok:#4ade80; --warn:#fbbf24; --err:#f87171; --accent:#60a5fa; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { background:var(--bg); color:var(--fg); font:14px/1.6 "Microsoft YaHei",system-ui,sans-serif; }
+.wrap { max-width:1100px; margin:0 auto; padding:16px; }
+h1 { font-size:18px; margin-bottom:12px; }
+.statusbar { display:flex; gap:16px; flex-wrap:wrap; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 16px; margin-bottom:14px; }
+.statusbar .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; background:var(--err); vertical-align:middle; }
+.statusbar .dot.on { background:var(--ok); }
+.badge { background:#334155; border-radius:4px; padding:1px 8px; font-size:12px; margin-left:4px; }
+.cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+@media (max-width:900px){ .cols{grid-template-columns:1fr;} }
+.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+.card h2 { font-size:15px; margin-bottom:10px; color:var(--accent); }
+label { display:block; color:var(--dim); font-size:12px; margin:8px 0 3px; }
+input,select,textarea { width:100%; background:#0f172a; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:6px 9px; font-size:13px; }
+input:focus,select:focus,textarea:focus { outline:1px solid var(--accent); }
+input[type=radio] { width:auto; accent-color:var(--accent); transform:scale(0.85); margin:0; cursor:pointer; }
+.row { display:flex; gap:10px; }
+.row > div { flex:1; }
+button { background:var(--accent); color:#0f172a; border:none; border-radius:5px; padding:7px 16px; font-size:13px; cursor:pointer; font-weight:bold; }
+button:hover { filter:brightness(1.15); }
+button.ghost { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+button.gray { background:#334155; color:var(--fg); }
+.actions { margin-top:12px; display:flex; gap:10px; align-items:center; }
+.msg { margin-left:10px; font-size:13px; }
+.msg.ok { color:var(--ok); } .msg.err { color:var(--err); }
+.api-item { border:1px solid var(--line); border-radius:6px; padding:10px; margin-bottom:8px; }
+.api-head { display:flex; align-items:center; gap:8px; margin-bottom:4px; }
+.api-head input[type=radio] { width:auto; }
+.api-head b { flex:1; font-size:13px; }
+#logbox { height:420px; overflow-y:auto; background:#0b1120; border-radius:6px; padding:8px; font:12px/1.5 Consolas,monospace; white-space:pre-wrap; word-break:break-all; }
+.log-INFO { color:var(--fg); } .log-WARNING { color:var(--warn); } .log-ERROR { color:var(--err); }
+.dm-table { width:100%; border-collapse:collapse; font-size:12px; }
+.dm-table th { text-align:left; color:var(--dim); padding:4px 6px; border-bottom:1px solid var(--line); }
+.dm-table td { padding:4px 6px; border-bottom:1px solid #1e293b; }
+#qrbox { text-align:center; margin:10px 0; }
+#qrbox img { width:200px; height:200px; border-radius:6px; }
+#qrbox .tip { color:var(--dim); font-size:12px; margin-top:6px; }
+.tabs { display:flex; gap:6px; margin-bottom:8px; }
+.tabs button { padding:5px 14px; }
+.tabs button.active { background:var(--accent); }
+.section { margin-top:10px; }
+.notice { color:var(--warn); font-size:13px; margin-top:8px; display:none; }
+small.hint { color:var(--dim); font-size:11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ddBot 管理后台</h1>
+  <div class="statusbar" id="statusbar">加载中…</div>
+  <div class="cols">
+    <div>
+      <div class="card">
+        <h2>机器人设置</h2>
+        <div class="row">
+          <div><label>直播间号<small>(改后自动重启 bot)</small></label><input id="f_room" type="number"></div>
+          <div><label>机器人名字<small>(弹幕含此词触发回复)</small></label><input id="f_name"></div>
+        </div>
+        <label>AI 人设(system_prompt,可用 {bot_name} 占位符)</label>
+        <textarea id="f_prompt" rows="3"></textarea>
+        <label>提示词附加段<small>(格式约束/安全底线;已预填内置默认模板,可自由修改;支持 {bot_name};清空保存=恢复内置默认)</small></label>
+        <textarea id="f_suffix" rows="10"></textarea>
+        <div class="row section">
+          <div><label>temperature</label><input id="f_temp" type="number" step="0.1" min="0" max="2"></div>
+          <div><label>max_tokens</label><input id="f_maxtok" type="number" min="50"></div>
+        </div>
+      </div>
+
+      <div class="card section">
+        <h2>大模型 API(可添加多个,点选启用)</h2>
+        <div id="api_list"></div>
+        <button class="ghost" onclick="addApi('',{})">+ 添加 API</button>
+        <small class="hint" style="margin-left:10px">provider: openai_compat(DeepSeek/通义/智谱/Kimi/Ollama…) | anthropic(Claude/原生协议中转)</small>
+      </div>
+
+      <div class="card section">
+        <h2>回复参数</h2>
+        <div class="row">
+          <div><label>随机回复概率 0~1</label><input id="f_prob" type="number" step="0.01" min="0" max="1"></div>
+          <div><label>随机最小间隔(秒)</label><input id="f_rinterval" type="number" min="0"></div>
+          <div><label>关键词后随机静默(秒)</label><input id="f_kwcool" type="number" min="0"></div>
+        </div>
+        <div class="row section">
+          <div><label>用户冷却(秒)</label><input id="f_ucool" type="number" min="0"></div>
+          <div><label>群聊上下文条数 1~30</label><input id="f_ctx" type="number" min="1" max="30"></div>
+          <div><label>回复最大长度(字)</label><input id="f_len" type="number" min="1" max="100"></div>
+        </div>
+        <div class="row section">
+          <div><label>发送间隔(秒,≥0.5)</label><input id="f_sendint" type="number" step="0.1" min="0.5"></div>
+          <div><label>关键词触发</label><select id="f_kw"><option value="true">开</option><option value="false">关</option></select></div>
+          <div><label>随机触发</label><select id="f_rand"><option value="true">开</option><option value="false">关</option></select></div>
+        </div>
+        <div class="row section">
+          <div><label>演练模式(只记录不发送)</label><select id="f_dry"><option value="true">开</option><option value="false">关</option></select></div>
+          <div><label>@发送者(reply_mid)</label><select id="f_at"><option value="true">开</option><option value="false">关</option></select></div>
+          <div><label>发送队列容量</label><input id="f_qsize" type="number" min="1" max="100"></div>
+        </div>
+      </div>
+
+      <div class="card section">
+        <h2>B 站账号</h2>
+        <div id="account_list"><small class="hint">加载中…</small></div>
+        <div class="actions">
+          <button onclick="loginStart()">扫码添加账号</button>
+          <button class="gray" onclick="loadAccounts()">刷新状态</button>
+          <button class="ghost" onclick="restartBot()">重启 Bot</button>
+          <span class="msg" id="accmsg"></span>
+        </div>
+        <div id="qrbox" style="display:none"><img id="qrimg" alt="二维码"><div class="tip" id="qrtip">用 B 站 App 扫码</div></div>
+        <div class="notice" id="loginmsg"></div>
+      </div>
+
+      <div class="card section">
+        <h2>Web 后台设置</h2>
+        <div class="row">
+          <div><label>监听地址<small>(改后需重启程序)</small></label><input id="f_host"></div>
+          <div><label>端口<small>(改后需重启程序)</small></label><input id="f_port" type="number"></div>
+        </div>
+        <label>访问密码<small>(监听非本机地址时必须设置)</small></label>
+        <input id="f_pwd">
+        <div class="actions">
+          <button onclick="saveConfig()">保存配置</button>
+          <span class="msg" id="savemsg"></span>
+        </div>
+        <div class="notice" id="webnotice">⚠ Web 设置已变更,保存成功——请重启 ddBot 程序后生效。</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>运行日志</h2>
+        <div class="tabs">
+          <button class="active" onclick="switchTab('log',this)">日志</button>
+          <button onclick="switchTab('dm',this)">弹幕记录</button>
+        </div>
+        <div id="logpanel">
+          <div id="logbox"></div>
+          <small class="hint">自动刷新,仅显示最近 500 条</small>
+        </div>
+        <div id="dmpanel" style="display:none">
+          <div style="display:flex; gap:8px; margin-bottom:8px;">
+            <select id="dm_date" style="flex:1"></select>
+            <button class="gray" onclick="loadDanmaku()">刷新</button>
+          </div>
+          <div id="dmbox" style="height:420px; overflow-y:auto;">
+            <table class="dm-table"><thead><tr><th style="width:88px">时间</th><th style="width:130px">用户</th><th>内容</th></tr></thead><tbody id="dmrows"></tbody></table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let token = localStorage.getItem('ddbot_token') || '';
+let seq = 0;
+let apis = {};        // {name: {provider, api_key, base_url, model, proxy}}
+let activeName = '';
+let order = [];       // 保持 api 顺序
+
+function headers(){ return token ? {'X-Token': token} : {}; }
+async function api(path, opts){
+  const r = await fetch(path, {headers: headers(), ...opts});
+  if (r.status === 401) {
+    const pwd = prompt('请输入后台访问密码:');
+    if (pwd) {
+      const rr = await fetch('/api/auth', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({password: pwd})});
+      if (rr.ok) { token = (await rr.json()).token; localStorage.setItem('ddbot_token', token); return api(path, opts); }
+    }
+    throw new Error('需要登录');
+  }
+  if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+  return r.json();
+}
+
+/* ── 状态栏 ── */
+async function pollStatus(){
+  try {
+    const s = await api('/api/status');
+    const dot = s.connected ? 'on' : '';
+    const loginTip = s.needs_login ? '<span style="color:var(--err)">⚠ 登录失效,请重新扫码</span>' : '';
+    const dry = s.dry_run ? '<span class="badge" style="color:var(--warn)">演练模式</span>' : '<span class="badge" style="color:var(--ok)">真实发送</span>';
+    document.getElementById('statusbar').innerHTML =
+      `<span><span class="dot ${dot}"></span>${s.connected ? '已连接' : '未连接'} 房间 ${s.room_id||s['room_id']}</span>` +
+      `<span>机器人: ${s.bot_name}</span>` +
+      `<span>${dry}</span>` +
+      `<span>今日回复: ${s.replies_today}</span>` +
+      `<span>模型: ${s.llm_model || '(未配置)'}</span>` +
+      loginTip;
+    if (s.program_restart_required) document.getElementById('webnotice').style.display='block';
+  } catch(e) { /* 静默 */ }
+}
+
+/* ── 配置 ── */
+async function loadConfig(){
+  const c = await api('/api/config');
+  document.getElementById('f_room').value = c.bot.room_id;
+  document.getElementById('f_name').value = c.bot.bot_name;
+  document.getElementById('f_prompt').value = c.llm.system_prompt;
+  // 附加段:用户没改过就预填内置默认模板,方便在基础上修改
+  document.getElementById('f_suffix').value = c.llm.prompt_suffix || c.llm_prompt_default || '';
+  document.getElementById('f_temp').value = c.llm.temperature;
+  document.getElementById('f_maxtok').value = c.llm.max_tokens;
+  document.getElementById('f_prob').value = c.reply.random_probability;
+  document.getElementById('f_rinterval').value = c.reply.random_min_interval_seconds;
+  document.getElementById('f_kwcool').value = c.reply.keyword_random_cooldown_seconds;
+  document.getElementById('f_ucool').value = c.reply.user_cooldown_seconds;
+  document.getElementById('f_ctx').value = c.reply.group_context_messages;
+  document.getElementById('f_len').value = c.reply.max_reply_len;
+  document.getElementById('f_sendint').value = c.outbound.send_interval_seconds;
+  document.getElementById('f_qsize').value = c.outbound.queue_size;
+  document.getElementById('f_kw').value = String(c.reply.keyword_enabled);
+  document.getElementById('f_rand').value = String(c.reply.random_enabled);
+  document.getElementById('f_dry').value = String(c.outbound.dry_run);
+  document.getElementById('f_at').value = String(c.reply.at_enabled);
+  document.getElementById('f_host').value = c.web.host;
+  document.getElementById('f_port').value = c.web.port;
+  document.getElementById('f_pwd').value = c.web.password;
+  apis = c.llm.apis; activeName = c.llm.active; order = Object.keys(apis);
+  renderApis();
+}
+
+function renderApis(){
+  const box = document.getElementById('api_list');
+  box.innerHTML = '';
+  order.forEach(name => {
+    const a = apis[name];
+    const div = document.createElement('div');
+    div.className = 'api-item';
+    div.innerHTML = `
+      <div class="api-head">
+        <input type="radio" name="active_api" ${name===activeName?'checked':''} onchange="activeName='${name}'">
+        <b>${name}</b>
+        <button class="gray" style="padding:2px 10px" onclick="delApi('${name}')">删除</button>
+      </div>
+      <div class="row">
+        <div><label>provider</label>
+          <select onchange="apis['${name}'].provider=this.value">
+            <option value="openai_compat" ${a.provider==='openai_compat'?'selected':''}>openai_compat</option>
+            <option value="anthropic" ${a.provider==='anthropic'?'selected':''}>anthropic</option>
+          </select></div>
+        <div><label>API Key</label><input value="${a.api_key}" onchange="apis['${name}'].api_key=this.value"></div>
+      </div>
+      <div class="row section">
+        <div><label>请求地址 base_url</label><input value="${a.base_url}" onchange="apis['${name}'].base_url=this.value"></div>
+        <div><label>模型</label><input value="${a.model}" onchange="apis['${name}'].model=this.value"></div>
+        <div><label>代理<small>(空=自动, direct=直连)</small></label><input value="${a.proxy||''}" onchange="apis['${name}'].proxy=this.value"></div>
+      </div>`;
+    box.appendChild(div);
+  });
+}
+function addApi(){
+  let i = 1; let name = 'api' + i;
+  while (apis[name]) { i++; name = 'api' + i; }
+  apis[name] = {provider:'openai_compat', api_key:'', base_url:'', model:'', proxy:''};
+  order.push(name);
+  if (!activeName) activeName = name;
+  renderApis();
+}
+function delApi(name){
+  delete apis[name]; order = order.filter(n=>n!==name);
+  if (activeName === name) activeName = order[0] || '';
+  renderApis();
+}
+
+async function saveConfig(){
+  const msg = document.getElementById('savemsg');
+  msg.className='msg'; msg.textContent='保存中…';
+  const body = {
+    bot: { room_id: +document.getElementById('f_room').value, bot_name: document.getElementById('f_name').value },
+    llm: {
+      active: activeName, apis,
+      temperature: +document.getElementById('f_temp').value,
+      max_tokens: +document.getElementById('f_maxtok').value,
+      system_prompt: document.getElementById('f_prompt').value,
+      prompt_suffix: document.getElementById('f_suffix').value,
+    },
+    reply: {
+      keyword_enabled: document.getElementById('f_kw').value==='true',
+      random_enabled: document.getElementById('f_rand').value==='true',
+      random_probability: +document.getElementById('f_prob').value,
+      random_min_interval_seconds: +document.getElementById('f_rinterval').value,
+      keyword_random_cooldown_seconds: +document.getElementById('f_kwcool').value,
+      group_context_messages: +document.getElementById('f_ctx').value,
+      user_cooldown_seconds: +document.getElementById('f_ucool').value,
+      at_enabled: document.getElementById('f_at').value==='true',
+      max_reply_len: +document.getElementById('f_len').value,
+    },
+    outbound: {
+      send_interval_seconds: +document.getElementById('f_sendint').value,
+      queue_size: +document.getElementById('f_qsize').value,
+      dry_run: document.getElementById('f_dry').value==='true',
+    },
+    web: {
+      host: document.getElementById('f_host').value,
+      port: +document.getElementById('f_port').value,
+      password: document.getElementById('f_pwd').value,
+    },
+  };
+  try {
+    const r = await api('/api/config', {method:'POST', headers:{...headers(),'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    msg.className='msg ok';
+    msg.textContent = '已保存' + (r.bot_restarted ? ',bot 已重启' : '');
+    if (r.web_changed) document.getElementById('webnotice').style.display='block';
+  } catch(e) {
+    msg.className='msg err'; msg.textContent = '失败: ' + e.message;
+  }
+}
+
+/* ── 日志 ── */
+async function pollLogs(){
+  try {
+    const r = await api('/api/logs?after=' + seq);
+    seq = r.latest;
+    if (r.items.length){
+      const box = document.getElementById('logbox');
+      for (const it of r.items){
+        const div = document.createElement('div');
+        div.className = 'log-' + it.level;
+        div.textContent = it.message;
+        box.appendChild(div);
+      }
+      while (box.children.length > 500) box.removeChild(box.firstChild);
+      box.scrollTop = box.scrollHeight;
+    }
+  } catch(e) { /* 静默 */ }
+}
+
+/* ── 弹幕记录 ── */
+async function loadDates(){
+  try {
+    const dates = await api('/api/danmaku/dates');
+    const sel = document.getElementById('dm_date');
+    sel.innerHTML = '<option value="">全部日期</option>' +
+      dates.map(d=>`<option value="${d.date}">${d.date}(${d.count}条)</option>`).join('');
+  } catch(e){}
+}
+async function loadDanmaku(){
+  try {
+    const d = document.getElementById('dm_date').value;
+    const r = await api('/api/danmaku?limit=200' + (d ? '&date='+d : ''));
+    const rows = r.items.slice().reverse();  // 库里倒序(最新在前),页面按时间正序显示
+    document.getElementById('dmrows').innerHTML = rows.map(it=>{
+      const t = new Date(it.ts*1000);
+      const hh = String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0')+':'+String(t.getSeconds()).padStart(2,'0');
+      return `<tr><td>${hh}</td><td>${escapeHtml(it.uname)}</td><td>${escapeHtml(it.text)}</td></tr>`;
+    }).join('');
+  } catch(e){}
+}
+function escapeHtml(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+
+/* ── 账号管理 ── */
+async function loadAccounts(){
+  const box = document.getElementById('account_list');
+  const msg = document.getElementById('accmsg');
+  try {
+    const r = await api('/api/accounts');
+    if (!r.items.length){
+      box.innerHTML = '<small class="hint">还没有账号,请扫码添加</small>';
+      return;
+    }
+    box.innerHTML = r.items.map(a=>{
+      const st = a.valid === true
+        ? '<span style="color:var(--ok)">● 有效</span>'
+        : a.valid === false
+          ? '<span style="color:var(--err)">● 失效</span>'
+          : '<span style="color:var(--dim)">● 未知(网络问题)</span>';
+      const name = a.uname ? a.uname + ' ' : '';
+      return `<div class="api-item" style="display:flex; align-items:center; gap:10px; padding:6px 10px;">
+        <input type="radio" name="acc_active" ${a.active?'checked':''} onchange="selectAccount('${a.uid}')">
+        <span style="flex:1">${escapeHtml(name)}<small class="hint">UID:${a.uid}</small></span>
+        ${st}
+        <button class="gray" style="padding:2px 10px" onclick="deleteAccount('${a.uid}')">删除</button>
+      </div>`;
+    }).join('');
+  } catch(e){
+    msg.className='msg err'; msg.textContent = '加载失败: ' + e.message;
+  }
+}
+async function selectAccount(uid){
+  const msg = document.getElementById('accmsg');
+  try {
+    const r = await api('/api/accounts/select', {method:'POST', headers:{...headers(),'Content-Type':'application/json'}, body: JSON.stringify({uid})});
+    msg.className='msg ok'; msg.textContent = '已切换到 ' + uid + (r.restarted ? ',bot 已重启' : '');
+    loadAccounts();
+  } catch(e){ msg.className='msg err'; msg.textContent = '切换失败: ' + e.message; }
+}
+async function deleteAccount(uid){
+  if (!confirm('确定删除账号 ' + uid + ' 吗?')) return;
+  const msg = document.getElementById('accmsg');
+  try {
+    await api('/api/accounts/' + uid, {method:'DELETE'});
+    msg.className='msg ok'; msg.textContent = '已删除 ' + uid;
+    loadAccounts();
+  } catch(e){ msg.className='msg err'; msg.textContent = '删除失败: ' + e.message; }
+}
+
+/* ── 扫码登录 ── */
+async function loginStart(){
+  const box = document.getElementById('qrbox');
+  const tip = document.getElementById('qrtip');
+  const notice = document.getElementById('loginmsg');
+  notice.style.display='none';
+  try { await api('/api/login/start', {method:'POST'}); } catch(e){ notice.textContent=e.message; notice.style.display='block'; return; }
+  box.style.display='block'; tip.textContent = '生成二维码中…';
+  const poll = setInterval(async ()=>{
+    try {
+      const r = await api('/api/login/poll');
+      if (r.png) { document.getElementById('qrimg').src = 'data:image/png;base64,' + r.png; tip.textContent = '用 B 站 App 扫码,手机上确认'; }
+      if (r.state === 'confirm') tip.textContent = '已扫码,请在手机上确认登录…';
+      if (r.state === 'done') {
+        clearInterval(poll); box.style.display='none';
+        notice.className='msg ok'; notice.style.display='block';
+        notice.textContent = '登录成功!' + (r.uid ? '账号 ' + r.uid + ' 已添加' : '') +
+          (r.valid === true ? ',凭据校验通过,bot 已自动重启。' : r.valid === null ? '(暂无法校验凭据,网络问题)' : '⚠ 凭据校验未通过');
+        loadAccounts();
+      }
+      if (r.state === 'error') { clearInterval(poll); box.style.display='none'; notice.className='msg err'; notice.style.display='block'; notice.textContent = '出错: ' + r.error; }
+    } catch(e){ clearInterval(poll); }
+  }, 1500);
+}
+
+async function restartBot(){
+  const msg = document.getElementById('savemsg');
+  try { await api('/api/bot/restart', {method:'POST'}); msg.className='msg ok'; msg.textContent='bot 已重启'; }
+  catch(e){ msg.className='msg err'; msg.textContent='重启失败: '+e.message; }
+}
+
+/* ── 标签切换 ── */
+function switchTab(which, btn){
+  document.querySelectorAll('.tabs button').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('logpanel').style.display = which==='log' ? '' : 'none';
+  document.getElementById('dmpanel').style.display = which==='dm' ? '' : 'none';
+  if (which==='dm'){ loadDates(); loadDanmaku(); }
+}
+
+/* ── 启动 ── */
+pollStatus(); loadConfig(); pollLogs();
+setInterval(pollStatus, 3000);
+setInterval(pollLogs, 2000);
+setInterval(loadDates, 30000);
+</script>
+</body>
+</html>

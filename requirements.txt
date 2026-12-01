@@ -1,0 +1,8 @@
+# 锁定版本 = .venv 里实测可用的版本,保证环境可复现,也是将来 PyInstaller 打包的依据。
+# 原仓库 Nemo2011/bilibili-api 已于 2026-07 因法务原因关停,PyPI 包不再有上游更新。
+bilibili-api-python==17.4.2
+PyYAML==6.0.4
+aiohttp==3.14.5
+fastapi==0.165.0
+uvicorn==0.55.0
+# 将来分发打包时装:pyinstaller(不进运行依赖)
