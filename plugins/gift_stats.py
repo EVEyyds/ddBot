@@ -149,6 +149,8 @@ class GiftStatsPlugin:
     # ── 事件入口 ─────────────────────────────────────────
 
     async def on_event(self, event: Event) -> None:
+        if not self._cfg.gift_stats.enabled:
+            return
         if event.type in ("gift", "gift_v2"):
             await self._on_gift_raw(event.raw, event.ts)
         elif event.type == "guard":
@@ -262,16 +264,20 @@ class GiftStatsPlugin:
                               ts: float, dkey: str) -> None:
         yuan = coin / 1000
         bb_profit = bb_value - bb_cost if is_blind else 0
-        inserted = self._store.record_gift_event({
-            "ts": int(ts), "date": time.strftime("%Y-%m-%d", time.localtime(ts)),
-            "kind": kind, "uid": uid, "uname": uname,
-            "gift_name": gift_name, "num": num, "coin": coin, "yuan": yuan,
-            "is_blindbox": is_blind, "bb_cost": bb_cost,
-            "bb_value": bb_value, "bb_profit": bb_profit,
-            "dedupe_key": dkey,
-        })
-        if not inserted:
-            return   # DB 唯一索引拦截(跨协议重复),不重复聚合/播报
+        if self._cfg.gift_stats.record_enabled:
+            inserted = self._store.record_gift_event({
+                "ts": int(ts), "date": time.strftime("%Y-%m-%d", time.localtime(ts)),
+                "kind": kind, "uid": uid, "uname": uname,
+                "gift_name": gift_name, "num": num, "coin": coin, "yuan": yuan,
+                "is_blindbox": is_blind, "bb_cost": bb_cost,
+                "bb_value": bb_value, "bb_profit": bb_profit,
+                "dedupe_key": dkey,
+            })
+            if not inserted:
+                return   # DB 唯一索引拦截(跨协议重复),不重复聚合/播报
+        else:
+            # 记录关闭:入库去重兜底失效,依赖内存去重即可,聚合照常
+            logger.debug("礼物记录开关关闭,不入库: %s x%s", gift_name, num)
 
         # 聚合播报仅针对礼物(上舰/SC 单次大额,直接播报不合并)
         if kind != "gift":

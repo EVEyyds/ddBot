@@ -82,7 +82,8 @@ class OutboundConfig:
 @dataclass
 class GiftStatsConfig:
     enabled: bool = True             # 礼物统计总开关
-    announce_enabled: bool = True    # 播报开关(关闭则只统计不播报)
+    record_enabled: bool = True      # 礼物记录(入库)开关
+    announce_enabled: bool = True    # 礼物播报开关(关闭则只记录不播报)
     combo_window_seconds: float = 2.0   # 连击合并防抖窗口(秒)
 
 
@@ -174,6 +175,7 @@ _PY_TYPES: dict[tuple[str, str], type] = {
     ("OutboundConfig", "queue_size"): int,
     ("OutboundConfig", "dry_run"): bool,
     ("GiftStatsConfig", "enabled"): bool,
+    ("GiftStatsConfig", "record_enabled"): bool,
     ("GiftStatsConfig", "announce_enabled"): bool,
     ("GiftStatsConfig", "combo_window_seconds"): float,
     ("WebConfig", "host"): str,
