@@ -1,5 +1,7 @@
 # ddBot 设计方案(v2 — 需求已确认 + 代码架构设计)
 
+> v0.2 新增:礼物/盲盒/上舰/SC 统计系统,见「附录 A:礼物统计系统设计」。
+
 > 目标:B 站直播间 AI 弹幕回复机器人。用户自带各大平台大模型 API Key,
 > 监听弹幕、按规则触发 AI 回复;配极简 Web 页面改配置、看日志;
 > 插件式架构,为后期扩展预留。
@@ -414,3 +416,74 @@ class LogRingBuffer:        # 日志缓冲(deque + 自增 seq)
 | M4 | 随机回复 + 上下文记忆 + 防注入 + 冷却限流完整版 | 连续对话有记忆,刷屏不烧钱 |
 | M5 | Web 页面(状态/配置/日志/网页扫码) | 浏览器改 Key 即时生效,看日志 |
 | M6 | anthropic Provider + 断线重连打磨 + README | Claude Key 可用,断网自动恢复 |
+
+---
+
+## 附录 A:礼物统计系统设计(v0.2)
+
+### A.1 需求结论(已确认)
+
+| 决策项 | 结论 |
+|---|---|
+| 金额单位 | 元(total_coin 金瓜子 ÷1000;10 电池 = 1 元) |
+| 免费礼物 | coin_type=silver(辣条等)全部忽略 |
+| 统计范围 | 普通礼物 + 盲盒 + 上舰(GUARD_BUY)+ SC 醒目留言 |
+| 榜单 | 本期不做 |
+| PK | 下一期(播报对手数据) |
+| 盲盒盈亏 | 入库 + 播报赚/亏多少元(不做玻璃心模式) |
+| 连击播报 | 合并:2 秒防抖窗口,键 = 观众uid+礼物名,窗口内重置计时器 |
+| 新礼物覆盖 | 金额取自事件自带 total_coin(不依赖价格缓存);价格缓存启动拉取+落盘+每日刷新 |
+
+### A.2 事件与去重(参考 Ayabot 踩坑经验)
+
+- 计账主力 `SEND_GIFT`(JSON,明细完整);`COMBO_SEND` 是连击汇总(无明细)直接跳过;
+  新协议 `SEND_GIFT_V2`/`UNIVERSAL_EVENT_GIFT` 灰度中出现时需与旧协议**双向去重**
+- 去重键:(uid, tid/rnd 或兜底 name:num:timestamp:index),内存 TTL 窗口 + DB 唯一索引双保险
+- 匿名事件(uid≤0,凭据未生效时 B 站抹掉 uid)丢弃并告警
+- 盲盒判定:`blind_gift` 字段 / is_blind_box / 名称含"盲盒";
+  成本 = blind_gift.original_gift_price × num;开出价值 = blind_gift.gift_tip_price × num;
+  **陷阱:total_coin 是付的钱,不是开出价值**
+- 上舰:`GUARD_BUY` price×num(金瓜子);SC:`SUPER_CHAT_MESSAGE` price(直接是元)
+
+### A.3 存储(SQLite 同文件扩展)
+
+```sql
+CREATE TABLE IF NOT EXISTS gift_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts INTEGER NOT NULL, date TEXT NOT NULL,
+    kind TEXT NOT NULL,            -- gift | guard | sc
+    uid INTEGER NOT NULL, uname TEXT NOT NULL,
+    gift_name TEXT NOT NULL, num INTEGER NOT NULL,
+    coin INTEGER NOT NULL,         -- 金瓜子总额
+    yuan REAL NOT NULL,            -- coin/1000
+    is_blindbox INTEGER DEFAULT 0,
+    bb_cost REAL DEFAULT 0, bb_value REAL DEFAULT 0, bb_profit REAL DEFAULT 0,
+    dedupe_key TEXT UNIQUE         -- 唯一索引兜底去重
+);
+```
+
+### A.4 播报聚合器
+
+- 键 = (uid, gift_name);防抖窗口 2 秒,窗口内同键事件累计并重置计时器
+- **短播报原则**:模板按"单条 ≤20 字"设计;超出 20 字不做语义切分,
+  **按字数硬切两条**(前 20 字一条、剩余一条,剩余仍超 20 则截断),
+  两条经 OutboundQueue 串行发送(自动带 1.2 秒间隔)
+- **播报模板(用户定稿)**:
+  - 普通付费礼物(单个):`感谢【{uname}】的【{gift_name}】。`
+  - 多个/连击(合并后数量 >1):`感谢【{uname}】的【{gift_name}】x【{N}】`
+  - 盲盒:`感谢【{uname}】的【{gift_name}】x【{N}】 赚/亏【{金额}】元`
+    (赚/亏按正负自动选择)
+- 播报 reply_uid=None(不 @、不受用户冷却限制),仍走全局发送队列限流
+
+### A.5 价格缓存
+
+- `live.get_gift_config()` 全量拉取(name → price/coin_type),启动构建、落盘
+  `data/gift_prices.json`、每日刷新;失败 5 分钟重试不锁死
+- 用途:coin_type=silver 过滤免费礼物;金额不依赖缓存(事件自带 total_coin)
+
+### A.6 Web 展示
+
+- `/api/gift/summary` 今日/本月:总收入(元)、礼物件数、盲盒总盈亏
+- `/api/gift/top` 贡献榜 Top 20(今日/本月)
+- `/api/gift/records` 最近礼物明细(倒序分页)
+- 前端「礼物统计」标签页:总览卡片 + 贡献榜 + 明细表

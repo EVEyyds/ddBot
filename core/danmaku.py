@@ -125,6 +125,29 @@ class DanmakuClient:
                 raw=event, ts=time.time(),
             ))
 
+        # ── 礼物/上舰/SC(v0.2 礼物统计)────────────────────
+        # COMBO_SEND 是连击汇总(无明细),明细已在 SEND_GIFT 逐条计过,不监听
+        @danmaku.on("SEND_GIFT")
+        async def _on_gift(event: dict) -> None:
+            await self._on_event(Event(
+                type="gift", uid=0, uname="", text="",
+                raw=event, ts=time.time(),
+            ))
+
+        @danmaku.on("GUARD_BUY")
+        async def _on_guard(event: dict) -> None:
+            await self._on_event(Event(
+                type="guard", uid=0, uname="", text="",
+                raw=event, ts=time.time(),
+            ))
+
+        @danmaku.on("SUPER_CHAT_MESSAGE")
+        async def _on_sc(event: dict) -> None:
+            await self._on_event(Event(
+                type="sc", uid=0, uname="", text="",
+                raw=event, ts=time.time(),
+            ))
+
         self._danmaku = danmaku
         logger.info("正在连接直播间 %s …", self._room_id)
         # 状态监视:connect() 会阻塞运行到断开为止,connected 与否必须由

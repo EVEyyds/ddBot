@@ -40,6 +40,10 @@ button.gray { background:#334155; color:var(--fg); }
 .dm-table { width:100%; border-collapse:collapse; font-size:12px; }
 .dm-table th { text-align:left; color:var(--dim); padding:4px 6px; border-bottom:1px solid var(--line); }
 .dm-table td { padding:4px 6px; border-bottom:1px solid #1e293b; }
+.gift-cards { display:flex; gap:10px; margin-bottom:10px; }
+.gcard { flex:1; background:#0b1120; border:1px solid var(--line); border-radius:6px; padding:8px 12px; text-align:center; }
+.gcard small { color:var(--dim); display:block; }
+.gcard b { font-size:18px; color:var(--accent); }
 #qrbox { text-align:center; margin:10px 0; }
 #qrbox img { width:200px; height:200px; border-radius:6px; }
 #qrbox .tip { color:var(--dim); font-size:12px; margin-top:6px; }
@@ -128,6 +132,7 @@ small.hint { color:var(--dim); font-size:11px; }
         <div class="tabs">
           <button class="active" onclick="switchTab('log',this)">日志</button>
           <button onclick="switchTab('dm',this)">弹幕记录</button>
+          <button onclick="switchTab('gift',this)">礼物统计</button>
         </div>
         <div id="logpanel">
           <div id="logbox"></div>
@@ -142,6 +147,29 @@ small.hint { color:var(--dim); font-size:11px; }
             <table class="dm-table"><thead><tr><th style="width:88px">时间</th><th style="width:130px">用户</th><th>内容</th></tr></thead><tbody id="dmrows"></tbody></table>
           </div>
         </div>
+        <div id="giftpanel" style="display:none">
+          <div style="display:flex; gap:8px; margin-bottom:8px;">
+            <select id="gift_scope" onchange="loadGift()" style="flex:1">
+              <option value="today">今日</option>
+              <option value="month">本月</option>
+              <option value="all">全部</option>
+            </select>
+            <button class="gray" onclick="loadGift()">刷新</button>
+          </div>
+          <div class="gift-cards">
+            <div class="gcard"><small>收入(元)</small><b id="g_income">-</b></div>
+            <div class="gcard"><small>礼物件数</small><b id="g_num">-</b></div>
+            <div class="gcard"><small>盲盒盈亏(元)</small><b id="g_bb">-</b></div>
+          </div>
+          <small class="hint">贡献榜 Top 20</small>
+          <div style="height:150px; overflow-y:auto; margin-bottom:8px;">
+            <table class="dm-table"><thead><tr><th>用户</th><th>金额(元)</th><th>件数</th><th>次数</th></tr></thead><tbody id="gift_top"></tbody></table>
+          </div>
+          <small class="hint">最近明细</small>
+          <div style="height:220px; overflow-y:auto;">
+            <table class="dm-table"><thead><tr><th style="width:88px">时间</th><th style="width:110px">用户</th><th>礼物</th><th style="width:70px">金额</th></tr></thead><tbody id="gift_rows"></tbody></table>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -154,6 +182,7 @@ let apis = {};        // {name: {provider, api_key, base_url, model, proxy}}
 let activeName = '';
 let order = [];       // 保持 api 顺序
 let webConfig = null; // Web 监听配置(页面不再提供编辑,保存时原样回传)
+let giftStatsConfig = null; // 礼物统计配置(页面暂不提供编辑,保存时原样回传)
 
 function headers(){ return token ? {'X-Token': token} : {}; }
 async function api(path, opts){
@@ -210,7 +239,8 @@ async function loadConfig(){
   document.getElementById('f_rand').value = String(c.reply.random_enabled);
   document.getElementById('f_dry').value = String(c.outbound.dry_run);
   document.getElementById('f_at').value = String(c.reply.at_enabled);
-  webConfig = c.web;   // 保存时原样回传,不提供编辑
+  webConfig = c.web;          // 保存时原样回传,不提供编辑
+  giftStatsConfig = c.gift_stats;
   apis = c.llm.apis; activeName = c.llm.active; order = Object.keys(apis);
   renderApis();
 }
@@ -287,6 +317,7 @@ async function saveConfig(){
       dry_run: document.getElementById('f_dry').value==='true',
     },
     web: webConfig,   // 原样回传,页面不提供编辑
+    gift_stats: giftStatsConfig,
   };
   try {
     const r = await api('/api/config', {method:'POST', headers:{...headers(),'Content-Type':'application/json'}, body: JSON.stringify(body)});
@@ -422,7 +453,32 @@ function switchTab(which, btn){
   btn.classList.add('active');
   document.getElementById('logpanel').style.display = which==='log' ? '' : 'none';
   document.getElementById('dmpanel').style.display = which==='dm' ? '' : 'none';
+  document.getElementById('giftpanel').style.display = which==='gift' ? '' : 'none';
   if (which==='dm'){ loadDates(); loadDanmaku(); }
+  if (which==='gift'){ loadGift(); }
+}
+
+/* ── 礼物统计 ── */
+async function loadGift(){
+  try {
+    const scope = document.getElementById('gift_scope').value;
+    const s = await api('/api/gift/summary?scope=' + scope);
+    document.getElementById('g_income').textContent = s.yuan;
+    document.getElementById('g_num').textContent = s.num;
+    document.getElementById('g_bb').textContent =
+      (s.blindbox_profit >= 0 ? '+' : '') + s.blindbox_profit;
+    const top = await api('/api/gift/top?scope=' + scope);
+    document.getElementById('gift_top').innerHTML = top.map(a=>
+      `<tr><td>${escapeHtml(a.uname)}</td><td>${a.yuan}</td><td>${a.num}</td><td>${a.events}</td></tr>`).join('')
+      || '<tr><td colspan=4>暂无数据</td></tr>';
+    const rec = await api('/api/gift/records?limit=50');
+    document.getElementById('gift_rows').innerHTML = rec.items.map(it=>{
+      const t = new Date(it.ts*1000);
+      const hh = String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0')+':'+String(t.getSeconds()).padStart(2,'0');
+      const bb = it.is_blindbox ? (it.bb_profit>=0 ? ` 赚${it.bb_profit}` : ` 亏${-it.bb_profit}`) : '';
+      return `<tr><td>${hh}</td><td>${escapeHtml(it.uname)}</td><td>${escapeHtml(it.gift_name)} x${it.num}${bb}</td><td>${it.yuan}</td></tr>`;
+    }).join('') || '<tr><td colspan=4>暂无数据</td></tr>';
+  } catch(e){}
 }
 
 /* ── 启动 ── */

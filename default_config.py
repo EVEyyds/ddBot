@@ -34,6 +34,11 @@ outbound:
   queue_size: 20
   dry_run: false            # 演练模式=true 只记录不发送
 
+gift_stats:
+  enabled: true
+  announce_enabled: true    # 播报开关(关闭则只统计不播报)
+  combo_window_seconds: 2   # 连击合并防抖窗口(秒)
+
 web:
   host: 127.0.0.1           # 改 0.0.0.0 供局域网访问,必须设置密码
   port: 19800

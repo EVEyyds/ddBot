@@ -49,6 +49,31 @@ class DanmakuStore:
                 "CREATE INDEX IF NOT EXISTS idx_danmaku_ts ON danmaku(ts)")
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_danmaku_date ON danmaku(date)")
+            self._conn.execute("""
+                CREATE TABLE IF NOT EXISTS gift_events (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts          INTEGER NOT NULL,
+                    date        TEXT    NOT NULL,
+                    kind        TEXT    NOT NULL,       -- gift | guard | sc
+                    uid         INTEGER NOT NULL,
+                    uname       TEXT    NOT NULL,
+                    gift_name   TEXT    NOT NULL,
+                    num         INTEGER NOT NULL,
+                    coin        INTEGER NOT NULL,       -- 金瓜子总额
+                    yuan        REAL    NOT NULL,       -- coin/1000
+                    is_blindbox INTEGER DEFAULT 0,
+                    bb_cost     REAL DEFAULT 0,         -- 盲盒成本(元)
+                    bb_value    REAL DEFAULT 0,         -- 开出价值(元)
+                    bb_profit   REAL DEFAULT 0,         -- 盈亏(元)=value-cost
+                    dedupe_key  TEXT UNIQUE
+                )
+            """)
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_gift_ts ON gift_events(ts)")
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_gift_date ON gift_events(date)")
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_gift_uid ON gift_events(uid)")
             self._conn.commit()
 
     def record(self, uid: int, uname: str, text: str, ts: Optional[float] = None) -> None:
@@ -94,6 +119,96 @@ class DanmakuStore:
                 (limit,),
             ).fetchall()
         return [(r[0], r[1]) for r in rows]
+
+    # ── 礼物统计(v0.2)────────────────────────────────────
+
+    def record_gift_event(self, ev: dict) -> bool:
+        """记录一条礼物/上舰/SC 事件。
+
+        ev 需含 ts/date/kind/uid/uname/gift_name/num/coin/yuan,可选
+        is_blindbox/bb_cost/bb_value/bb_profit/dedupe_key。
+        dedupe_key 撞唯一索引 → 静默忽略(跨协议重复),返回 False。
+        """
+        try:
+            with self._lock:
+                cur = self._conn.execute("""
+                    INSERT OR IGNORE INTO gift_events
+                        (ts, date, kind, uid, uname, gift_name, num, coin, yuan,
+                         is_blindbox, bb_cost, bb_value, bb_profit, dedupe_key)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """, (
+                    int(ev["ts"]), ev["date"], ev["kind"], int(ev["uid"]),
+                    ev["uname"], ev["gift_name"], int(ev["num"]),
+                    int(ev["coin"]), float(ev["yuan"]),
+                    int(ev.get("is_blindbox", 0)),
+                    float(ev.get("bb_cost", 0)), float(ev.get("bb_value", 0)),
+                    float(ev.get("bb_profit", 0)), ev.get("dedupe_key") or None,
+                ))
+                self._conn.commit()
+                return cur.rowcount > 0
+        except Exception as exc:  # noqa: BLE001 — 存储故障不影响主链路
+            logger.warning("礼物事件存储失败(忽略): %r", exc)
+            return False
+
+    def _gift_scope_where(self, scope: str) -> tuple[str, list]:
+        """scope: today → 本地今天;month → 本月;all → 全部。"""
+        if scope == "today":
+            d = time.strftime("%Y-%m-%d")
+            return "WHERE date = ?", [d]
+        if scope == "month":
+            m = time.strftime("%Y-%m")
+            return "WHERE date LIKE ?", [m + "%"]
+        return "", []
+
+    def gift_summary(self, scope: str = "today") -> dict:
+        """总览:收入(元)、件数、盲盒盈亏。"""
+        where, params = self._gift_scope_where(scope)
+        with self._lock:
+            row = self._conn.execute(f"""
+                SELECT COALESCE(SUM(yuan),0), COALESCE(SUM(num),0), COUNT(*),
+                       COALESCE(SUM(bb_profit),0), COALESCE(SUM(bb_cost),0),
+                       COALESCE(SUM(bb_value),0)
+                FROM gift_events {where}
+            """, params).fetchone()
+        return {
+            "yuan": round(row[0], 2), "num": int(row[1]), "events": int(row[2]),
+            "blindbox_profit": round(row[3], 2),
+            "blindbox_cost": round(row[4], 2),
+            "blindbox_value": round(row[5], 2),
+        }
+
+    def gift_top(self, scope: str = "today", limit: int = 20) -> list[dict]:
+        """贡献榜:按用户聚合,金额倒序。"""
+        where, params = self._gift_scope_where(scope)
+        with self._lock:
+            rows = self._conn.execute(f"""
+                SELECT uid, uname, SUM(yuan) AS yuan, SUM(num) AS num, COUNT(*) AS cnt
+                FROM gift_events {where}
+                GROUP BY uid ORDER BY yuan DESC LIMIT ?
+            """, params + [limit]).fetchall()
+        return [
+            {"uid": r[0], "uname": r[1], "yuan": round(r[2], 2),
+             "num": int(r[3]), "events": int(r[4])}
+            for r in rows
+        ]
+
+    def gift_records(self, limit: int = 50, before_id: int = 0) -> list[dict]:
+        """最近礼物明细(倒序分页)。"""
+        with self._lock:
+            sql = "SELECT id, ts, kind, uid, uname, gift_name, num, yuan, is_blindbox, bb_profit FROM gift_events"
+            params: list = []
+            if before_id:
+                sql += " WHERE id < ?"
+                params.append(before_id)
+            sql += " ORDER BY id DESC LIMIT ?"
+            params.append(limit)
+            rows = self._conn.execute(sql, params).fetchall()
+        return [
+            {"id": r[0], "ts": r[1], "kind": r[2], "uid": r[3], "uname": r[4],
+             "gift_name": r[5], "num": r[6], "yuan": round(r[7], 2),
+             "is_blindbox": r[8], "bb_profit": round(r[9], 2)}
+            for r in rows
+        ]
 
     def cleanup(self) -> int:
         """删除超过保留期的记录,返回删除条数。启动时和每日触发。"""

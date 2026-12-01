@@ -80,6 +80,13 @@ class OutboundConfig:
 
 
 @dataclass
+class GiftStatsConfig:
+    enabled: bool = True             # 礼物统计总开关
+    announce_enabled: bool = True    # 播报开关(关闭则只统计不播报)
+    combo_window_seconds: float = 2.0   # 连击合并防抖窗口(秒)
+
+
+@dataclass
 class WebConfig:
     host: str = "127.0.0.1"          # 改 0.0.0.0 必须设密码
     port: int = 19800
@@ -92,6 +99,7 @@ class AppConfig:
     llm: LLMConfig = field(default_factory=LLMConfig)
     reply: ReplyConfig = field(default_factory=ReplyConfig)
     outbound: OutboundConfig = field(default_factory=OutboundConfig)
+    gift_stats: GiftStatsConfig = field(default_factory=GiftStatsConfig)
     web: WebConfig = field(default_factory=WebConfig)
 
 
@@ -165,6 +173,9 @@ _PY_TYPES: dict[tuple[str, str], type] = {
     ("OutboundConfig", "send_interval_seconds"): float,
     ("OutboundConfig", "queue_size"): int,
     ("OutboundConfig", "dry_run"): bool,
+    ("GiftStatsConfig", "enabled"): bool,
+    ("GiftStatsConfig", "announce_enabled"): bool,
+    ("GiftStatsConfig", "combo_window_seconds"): float,
     ("WebConfig", "host"): str,
     ("WebConfig", "port"): int,
     ("WebConfig", "password"): str,
@@ -269,7 +280,8 @@ def _cfg_from_raw(raw) -> AppConfig:
         raise ConfigError(f"配置顶层必须是映射,得到 {type(raw).__name__}")
     for section, cls in (
         ("bot", BotConfig), ("reply", ReplyConfig),
-        ("outbound", OutboundConfig), ("web", WebConfig),
+        ("outbound", OutboundConfig), ("gift_stats", GiftStatsConfig),
+        ("web", WebConfig),
     ):
         value = raw.get(section)
         if value is None:

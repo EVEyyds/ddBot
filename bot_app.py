@@ -81,6 +81,12 @@ class BotApp:
         self.outbound.attach_reply_config(cfg.reply)
 
         self.manager = PluginManager(logger)
+        from core.gift_cache import GiftPriceCache
+        self._price_cache = GiftPriceCache()
+        from plugins.ai_reply import AiReplyPlugin
+        from plugins.gift_stats import GiftStatsPlugin
+        self.manager.register(GiftStatsPlugin(cfg, self.store, self.outbound,
+                                              self._price_cache))
         self.manager.register(AiReplyPlugin(cfg, cfg.bot.bot_name, self.outbound))
         await self.manager.start_all()
 

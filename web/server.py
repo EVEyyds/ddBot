@@ -256,6 +256,36 @@ async def api_accounts_delete(uid: str,
     return {"deleted": uid, "was_active": was_active}
 
 
+# ── 礼物统计 ─────────────────────────────────────────────────
+
+@app.get("/api/gift/summary")
+async def api_gift_summary(scope: str = "today",
+                           x_token: Optional[str] = Header(default=None)):
+    _check_auth(x_token)
+    if bot_app.store is None:
+        return {"yuan": 0, "num": 0, "events": 0, "blindbox_profit": 0,
+                "blindbox_cost": 0, "blindbox_value": 0}
+    return bot_app.store.gift_summary(scope)
+
+
+@app.get("/api/gift/top")
+async def api_gift_top(scope: str = "today", limit: int = 20,
+                       x_token: Optional[str] = Header(default=None)):
+    _check_auth(x_token)
+    if bot_app.store is None:
+        return []
+    return bot_app.store.gift_top(scope, min(limit, 100))
+
+
+@app.get("/api/gift/records")
+async def api_gift_records(limit: int = 50, before_id: int = 0,
+                           x_token: Optional[str] = Header(default=None)):
+    _check_auth(x_token)
+    if bot_app.store is None:
+        return {"items": []}
+    return {"items": bot_app.store.gift_records(min(limit, 200), before_id)}
+
+
 # ── 扫码登录 ─────────────────────────────────────────────────
 
 @app.post("/api/login/start")
