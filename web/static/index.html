@@ -162,6 +162,12 @@ small.hint { color:var(--dim); font-size:11px; }
             <select id="f_gift_announce" style="width:auto">
               <option value="true">开</option><option value="false">关</option>
             </select>
+            <label style="margin:0; color:var(--dim); font-size:12px;">盲盒查询</label>
+            <select id="f_bbq" style="width:auto">
+              <option value="true">开</option><option value="false">关</option>
+            </select>
+            <label style="margin:0; color:var(--dim); font-size:12px;">查询冷却(秒)</label>
+            <input id="f_bbqcool" type="number" min="0" style="width:60px">
             <button class="gray" onclick="loadGift()">刷新</button>
           </div>
           <div class="gift-cards">
@@ -251,6 +257,8 @@ async function loadConfig(){
   giftStatsConfig = c.gift_stats;
   document.getElementById('f_gift_record').value = String(c.gift_stats.record_enabled);
   document.getElementById('f_gift_announce').value = String(c.gift_stats.announce_enabled);
+  document.getElementById('f_bbq').value = String(c.gift_stats.blindbox_query_enabled);
+  document.getElementById('f_bbqcool').value = c.gift_stats.blindbox_query_cooldown_seconds;
   apis = c.llm.apis; activeName = c.llm.active; order = Object.keys(apis);
   renderApis();
 }
@@ -331,6 +339,8 @@ async function saveConfig(){
       ...giftStatsConfig,
       record_enabled: document.getElementById('f_gift_record').value==='true',
       announce_enabled: document.getElementById('f_gift_announce').value==='true',
+      blindbox_query_enabled: document.getElementById('f_bbq').value==='true',
+      blindbox_query_cooldown_seconds: +document.getElementById('f_bbqcool').value,
     },
   };
   try {

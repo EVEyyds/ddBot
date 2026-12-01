@@ -85,8 +85,10 @@ class BotApp:
         self._price_cache = GiftPriceCache()
         from plugins.ai_reply import AiReplyPlugin
         from plugins.gift_stats import GiftStatsPlugin
+        from plugins.blindbox_query import BlindboxQueryPlugin
         self.manager.register(GiftStatsPlugin(cfg, self.store, self.outbound,
                                               self._price_cache))
+        self.manager.register(BlindboxQueryPlugin(cfg, self.store, self.outbound))
         self.manager.register(AiReplyPlugin(cfg, cfg.bot.bot_name, self.outbound))
         await self.manager.start_all()
 

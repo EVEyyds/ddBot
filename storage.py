@@ -12,6 +12,7 @@ import logging
 import sqlite3
 import threading
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -239,6 +240,53 @@ class DanmakuStore:
              "blindbox_name": r[10]}
             for r in rows
         ]
+
+    def blindbox_stats(self, scope: str, uid: int = 0,
+                        month: Optional[int] = None) -> dict:
+        """盲盒聚合查询:按时间范围统计盲盒数量与盈亏。
+
+        scope: today|yesterday|day_before|month|month_n|year|last_year
+        uid: 0=全房间,>0=仅该用户
+        month: scope=month_n 时指定 1-12 月(当年)
+        返回 {"count": 盲盒总件数, "profit": 盈亏(元)}
+        """
+        conds = ["room_id = ?", "is_blindbox = 1"]
+        params: list = [self._room_id]
+        now = datetime.now()
+
+        if scope == "today":
+            conds.append("date = ?")
+            params.append(now.strftime("%Y-%m-%d"))
+        elif scope == "yesterday":
+            t = now - timedelta(days=1)
+            conds.append("date = ?")
+            params.append(t.strftime("%Y-%m-%d"))
+        elif scope == "day_before":
+            t = now - timedelta(days=2)
+            conds.append("date = ?")
+            params.append(t.strftime("%Y-%m-%d"))
+        elif scope == "month":
+            conds.append("date LIKE ?")
+            params.append(now.strftime("%Y-%m") + "%")
+        elif scope == "month_n" and month:
+            conds.append("date LIKE ?")
+            params.append(f"{now.year:04d}-{month:02d}%")
+        elif scope == "year":
+            conds.append("date LIKE ?")
+            params.append(f"{now.year:04d}%")
+        elif scope == "last_year":
+            conds.append("date LIKE ?")
+            params.append(f"{now.year - 1:04d}%")
+
+        if uid:
+            conds.append("uid = ?")
+            params.append(uid)
+
+        sql = ("SELECT COALESCE(SUM(num),0), COALESCE(SUM(bb_profit),0) "
+               f"FROM gift_events WHERE {' AND '.join(conds)}")
+        with self._lock:
+            row = self._conn.execute(sql, params).fetchone()
+        return {"count": int(row[0]), "profit": round(row[1], 2)}
 
     def cleanup(self) -> int:
         """删除超过保留期的记录(仅当前房间),返回删除条数。启动时触发。"""

@@ -87,6 +87,8 @@ class GiftStatsConfig:
     record_enabled: bool = True      # 礼物记录(入库)开关
     announce_enabled: bool = True    # 礼物播报开关(关闭则只记录不播报)
     combo_window_seconds: float = 2.0   # 连击合并防抖窗口(秒)
+    blindbox_query_enabled: bool = True # 盲盒查询指令(今日盲盒/本月盲盒等)
+    blindbox_query_cooldown_seconds: int = 10  # 查询冷却(秒),防刷屏
 
 
 @dataclass
@@ -180,6 +182,8 @@ _PY_TYPES: dict[tuple[str, str], type] = {
     ("GiftStatsConfig", "record_enabled"): bool,
     ("GiftStatsConfig", "announce_enabled"): bool,
     ("GiftStatsConfig", "combo_window_seconds"): float,
+    ("GiftStatsConfig", "blindbox_query_enabled"): bool,
+    ("GiftStatsConfig", "blindbox_query_cooldown_seconds"): int,
     ("WebConfig", "host"): str,
     ("WebConfig", "port"): int,
     ("WebConfig", "password"): str,
@@ -230,6 +234,9 @@ def _validate(cfg: AppConfig) -> None:
     if not 1 <= cfg.outbound.queue_size <= 100:
         raise ConfigError(
             f"outbound.queue_size 应在 1~100 之间: {cfg.outbound.queue_size}")
+    if cfg.gift_stats.blindbox_query_cooldown_seconds < 0:
+        raise ConfigError(
+            "gift_stats.blindbox_query_cooldown_seconds 不能为负")
     host = cfg.web.host.strip()
     if host not in ("127.0.0.1", "localhost") and not cfg.web.password:
         raise ConfigError(

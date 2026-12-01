@@ -36,8 +36,11 @@ outbound:
 
 gift_stats:
   enabled: true
+  record_enabled: true      # 礼物记录(入库)开关
   announce_enabled: true    # 播报开关(关闭则只统计不播报)
   combo_window_seconds: 2   # 连击合并防抖窗口(秒)
+  blindbox_query_enabled: true         # 盲盒查询指令(今日盲盒/本月盲盒等)
+  blindbox_query_cooldown_seconds: 10  # 查询冷却(秒),防刷屏
 
 web:
   host: 127.0.0.1           # 改 0.0.0.0 供局域网访问,必须设置密码
