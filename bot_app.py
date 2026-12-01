@@ -138,6 +138,10 @@ class BotApp:
     # ── 事件处理 ─────────────────────────────────────────
 
     async def _on_event(self, event: Event) -> None:
+        # 礼物/上舰/SC 等非弹幕事件:直接派发给插件(不入弹幕表、不打弹幕日志)
+        if event.type != "danmaku":
+            await self._on_raw_event(event)
+            return
         if self.store is None:
             return
         if self.bot_uid and event.uid == self.bot_uid:
@@ -153,6 +157,13 @@ class BotApp:
         if self.manager is None:
             return
         # 注入回复通道(插件发弹幕的唯一入口)
+        event._reply = self._make_reply()
+        await self.manager.dispatch(event)
+
+    async def _on_raw_event(self, event: Event) -> None:
+        """礼物/上舰/SC 等非弹幕事件:直接派发,不入弹幕表、不打弹幕日志。"""
+        if self.store is None or self.manager is None:
+            return
         event._reply = self._make_reply()
         await self.manager.dispatch(event)
 
