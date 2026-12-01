@@ -151,9 +151,17 @@ class BotApp:
             return
         self.store.record(event.uid, event.uname, event.text, event.ts)
         print(f"[弹幕] {event.uname}({event.uid}): {event.text}")
-        # 弹幕 @ 了机器人账号昵称 → 等效关键词触发
-        if self.bot_uname and f"@{self.bot_uname}" in event.text:
+        # 触发判定 1:弹幕"回复"了机器人账号的某条弹幕(B 站 reply 功能,
+        # 文本里不一定带 @,必须看 reply_to_uid)
+        if self.bot_uid and event.reply_to_uid == self.bot_uid:
             event.at_bot = True
+        # 触发判定 2:弹幕 @ 了机器人账号昵称
+        elif self.bot_uname and f"@{self.bot_uname}" in event.text:
+            event.at_bot = True
+        elif event.reply_to_uid == -1:
+            # 是回复链路但解析不出对象 uid:退回文本里带 @昵称的判断,
+            # 若仍无法确认,交由关键词兜底(已是 @ 触发的场景不会漏)
+            logger.debug("回复弹幕无法定位对象 uid: %s", event.text[:50])
         if self.manager is None:
             return
         # 注入回复通道(插件发弹幕的唯一入口)

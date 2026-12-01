@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from typing import Awaitable, Callable, Optional
@@ -43,6 +44,56 @@ def _parse_danmaku(event: dict) -> Optional[tuple[int, str, str]]:
         return None
     uname = str(user_info[1]) if len(user_info) > 1 else ""
     return uid, uname, text.strip()
+
+
+def _reply_to_uid(event: dict) -> int:
+    """弹幕"回复"了某条消息时,取被回复者的 uid。
+
+    B 站的"回复弹幕"有三种表现,都要识别(否则有时识别不出来):
+    1. info[0][id] 带 dms=REPLY 前缀 → 这是回复链路的消息 id,但
+       info[3](reply 数据)里才有真正的信息;
+    2. info[3] 存在且形如 [mid, uname, uid, …];
+    3. info[9] 的 JSON 串里 reply_mid / reply_uname(新版常见)。
+
+    取不到返回 0(不是回复)。
+    """
+    data = event.get("data", {})
+    info = data.get("info") if isinstance(data, dict) else None
+    if not isinstance(info, list) or len(info) < 4:
+        return 0
+
+    # 形态 2:info[3] = [mid, uname, uid, ...]
+    reply_info = info[3]
+    if isinstance(reply_info, list) and len(reply_info) >= 3:
+        try:
+            ru = int(reply_info[2])
+        except (TypeError, ValueError):
+            ru = 0
+        if ru > 0:
+            return ru
+
+    # 形态 3:info[9] JSON 串里的 reply_mid / reply_uname
+    if len(info) > 9:
+        extra = info[9]
+        if isinstance(extra, str):
+            try:
+                extra = json.loads(extra)
+            except (ValueError, TypeError):
+                extra = None
+        if isinstance(extra, dict):
+            for key in ("reply_mid", "reply_uid"):
+                try:
+                    ru = int(extra.get(key) or 0)
+                except (TypeError, ValueError):
+                    ru = 0
+                if ru > 0:
+                    return ru
+
+    # 形态 1:dms 前缀说明是回复,但拿不到对象 → 至少标出来
+    head = info[0]
+    if isinstance(head, list) and str(head[0]).startswith("dms="):
+        return -1   # 回复链路但无法定位对象
+    return 0
 
 
 class DanmakuClient:
@@ -123,6 +174,7 @@ class DanmakuClient:
             await self._on_event(Event(
                 type="danmaku", uid=uid, uname=uname, text=text,
                 raw=event, ts=time.time(),
+                reply_to_uid=_reply_to_uid(event),
             ))
 
         # ── 礼物/上舰/SC(v0.2 礼物统计)────────────────────

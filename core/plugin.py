@@ -24,6 +24,8 @@ class Event:
     raw: dict = field(default_factory=dict)   # B 站原始数据(调试用)
     ts: float = 0.0
     at_bot: bool = False       # 弹幕 @ 了机器人账号(等效关键词触发)
+    #: 弹幕"回复"的对象 uid(B 站 reply 功能);0=非回复,-1=是回复但解析不出对象
+    reply_to_uid: int = 0
 
     async def reply(self, text: str) -> None:
         """插件发弹幕的唯一入口 → OutboundQueue(由 Bot 装配时注入)。"""

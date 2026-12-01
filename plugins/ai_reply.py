@@ -72,7 +72,8 @@ class AiReplyPlugin:
         source = ""
 
         # ① 关键词触发:整句原文喂给 AI(优先级最高,不受任何静默期限制)
-        #    弹幕 @ 机器人账号昵称 同样视为关键词触发
+        #    弹幕 @ 机器人账号昵称、或"回复"了机器人的弹幕(B 站 reply),
+        #    同样视为关键词触发
         if reply_cfg.keyword_enabled and (
                 self.bot_name in event.text or event.at_bot):
             triggered = True
