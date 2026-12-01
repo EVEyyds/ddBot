@@ -144,10 +144,21 @@ def main() -> int:
             pystray.MenuItem("退出", _exit_app),
         )
 
+    def _rebuild_menu_now() -> None:
+        """立即重建菜单(Web 保存配置后的事件驱动刷新)。"""
+        import logging
+        logging.getLogger("ddbot.tray").info("托盘菜单重建: %s", state.room_label)
+        try:
+            icon.menu = _build_menu()
+            icon.update_menu()
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger("ddbot.tray").warning("托盘菜单重建失败: %r", exc)
+
     icon = pystray.Icon("ddBot", _make_icon_image(), "ddBot — B站直播间AI弹幕机器人",
                         _build_menu())
 
-    # 监视房间号变化:变了就整体重建菜单(1 秒内生效,无需任何点击)
+    # 事件驱动:Web 保存配置 → 立即重建菜单(挂到 web.server 的回调上)
+    # 监视兜底:每 1 秒对比标签,任何来源的变化(如手动改配置文件)都重建
     def _menu_sync():
         import time
         last = state.room_label
@@ -156,14 +167,15 @@ def main() -> int:
             cur = state.room_label
             if cur != last:
                 last = cur
-                try:
-                    icon.menu = _build_menu()
-                    icon.update_menu()
-                except Exception:  # noqa: BLE001 — 刷新失败下一轮再试
-                    pass
+                _rebuild_menu_now()
 
     threading.Thread(target=_menu_sync, daemon=True,
                      name="ddbot-menu-sync").start()
+    try:
+        import web.server as web_server
+        web_server.on_config_saved = _rebuild_menu_now
+    except Exception:  # noqa: BLE001 — 不影响托盘运行
+        pass
     icon.run()
     # 托盘退出后,若后台线程仍卡住(极端情况),强制结束
     if state.thread is not None and state.thread.is_alive():

@@ -43,6 +43,8 @@ app = FastAPI(title="ddBot")
 
 #: main.py 装配时注入
 bot_app = None            # bot_app.BotApp
+#: 配置保存完成后的回调(托盘版用它即时刷新菜单;由 tray_app 注入)
+on_config_saved = None
 
 #: api_key 打码占位:GET 返回它,POST 收到它表示"保持原值不变"
 _KEY_MASK = "___KEEP___"
@@ -163,6 +165,12 @@ async def api_config_post(request: Request,
             result["bot_restarted"] = False
             result["error"] = f"bot 重启失败: {exc}"
             logger.error("配置保存后 bot 重启失败: %r", exc)
+    # 事件驱动:通知托盘即时刷新菜单(房间号变化后 1 秒内可见)
+    if on_config_saved is not None:
+        try:
+            on_config_saved()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("配置保存回调(托盘刷新)异常: %r", exc)
     return result
 
 
