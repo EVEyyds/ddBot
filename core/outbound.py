@@ -3,10 +3,15 @@
 职责分工:
 - 插件只负责"想说什么"(投递 OutboundMessage)
 - 这里统一做:AI 输出清洗 → @关联(reply_mid) → 长度截短 → 用户冷却 →
-  发送间隔 → 失败重试;dry_run 模式下只记日志不真发
+  发送间隔 → B 站风控限速退避 → 失败重试;dry_run 模式下只记日志不真发
 
 @ 的规范做法:不是文本里拼 "@昵称"(依赖昵称精确匹配,带空格/特殊字符就失效),
 而是发弹幕 API 的 reply_mid 参数 —— 传触发者的 UID,由 B 站建立正式回复关联。
+
+B 站发弹幕接口有服务端冷却(msg/send 约 1 条/秒起,连发直接 code=-10030 之类
+拦截),客户端只弹"发送成功"其实是被服务端吞了。所以:
+1. 串行队列 + 可配置间隔(默认 3 秒,高于风控阈值)
+2. 收到风控类错误码 → 指数退避,越拦越慢,持续受压则进入限速态
 """
 
 from __future__ import annotations
@@ -18,6 +23,8 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
+from bilibili_api.exceptions import ResponseCodeException
+
 from state import status
 
 logger = logging.getLogger("ddbot.outbound")
@@ -27,6 +34,15 @@ _AT_PATTERN = re.compile(r"@\S+")
 
 #: 截短时优先在这些标点处断句(取放得下的最完整句子)
 _BREAK_CHARS = "。！？!?;；,，、…~～"
+
+#: 发弹幕接口的风控/冷却错误码(B 站 msg/send)
+#: -10030 弹幕发送过快; 10030 同义; -509 禁言/风控
+#: -400 花式拦截(参数看着对但服务端拒收); -404 部分风控场景也用
+_RATE_LIMIT_CODES = {-10030, 10030, -509, -400}
+
+#: 风控退避参数
+_RISK_BACKOFF_BASE = 3.0     # 首次被拦后至少等这么久
+_RISK_BACKOFF_MAX = 30.0     # 退避上限
 
 
 @dataclass
@@ -56,6 +72,15 @@ def clean_text(text: str, max_len: int) -> str:
     return window.strip()
 
 
+def _is_rate_limited(exc: Exception) -> bool:
+    """识别 B 站风控类失败(发送过快/被拦截),区别于网络/登录错误。"""
+    if isinstance(exc, ResponseCodeException):
+        return exc.code in _RATE_LIMIT_CODES
+    err = str(exc)
+    return ("10030" in err or "弹幕发送过快" in err
+            or "发送过快" in err or "频率" in err)
+
+
 class OutboundQueue:
     def __init__(self, live_room, cfg, bot_status=None) -> None:
         self._room = live_room          # bilibili_api.live.LiveRoom
@@ -66,6 +91,10 @@ class OutboundQueue:
             maxsize=max(1, cfg.queue_size))
         self._last_send_ts = 0.0
         self._last_reply_by_uid: dict[int, float] = {}
+        #: 风控退避:连续被拦次数(成功发送后清零),决定下一次的额外等待
+        self._risk_strikes = 0
+        #: 风控退避解除时间戳(monotonic):此之前暂停发送
+        self._risk_until = 0.0
 
     def attach_reply_config(self, reply_cfg) -> None:
         self._reply_cfg = reply_cfg
@@ -133,19 +162,26 @@ class OutboundQueue:
             self._status.replies_today += 1
             return
 
-        # 5) 发送间隔
-        gap = max(0.5, getattr(cfg, "send_interval_seconds", 1.2))
+        # 5) 风控限速态:被 B 站拦过 → 静默等到退避期结束再发
+        risk_wait = self._risk_until - time.monotonic()
+        if risk_wait > 0:
+            logger.info("风控退避中,%.1f 秒后发送: %r", risk_wait, text)
+            await asyncio.sleep(risk_wait)
+
+        # 6) 发送间隔(串行队列 + 间隔 > B 站服务端冷却阈值)
+        gap = max(0.5, getattr(cfg, "send_interval_seconds", 3.0))
         wait = gap - (time.time() - self._last_send_ts)
         if wait > 0:
             await asyncio.sleep(wait)
 
-        # 6) 发送(失败重试 1 次)
+        # 7) 发送(风控失败指数退避;其他失败重试 1 次)
         from bilibili_api.utils.danmaku import Danmaku
         danmaku = Danmaku(text=text)
         for attempt in (1, 2):
             try:
                 await self._room.send_danmaku(danmaku=danmaku, reply_mid=reply_mid)
                 self._last_send_ts = time.time()
+                self._risk_strikes = 0        # 发送成功,风控解除
                 if msg.reply_uid:
                     self._last_reply_by_uid[msg.reply_uid] = now
                 self._status.replies_today += 1
@@ -158,6 +194,15 @@ class OutboundQueue:
                     self._status.needs_login = True
                     logger.error("登录状态可能失效,请重新扫码登录")
                     return
+                if _is_rate_limited(exc):
+                    self._risk_strikes += 1
+                    backoff = min(_RISK_BACKOFF_BASE * (2 ** (self._risk_strikes - 1)),
+                                  _RISK_BACKOFF_MAX)
+                    self._risk_until = time.monotonic() + backoff
+                    logger.warning(
+                        "B 站风控拦截(发送过快),退避 %.0f 秒(连续第 %s 次)"
+                        "——本条弃发,后续消息顺延", backoff, self._risk_strikes)
+                    return   # 本条丢弃:宁可少回也不硬刚风控
                 if attempt == 1:
                     await asyncio.sleep(1.0)
         logger.error("发送最终失败,丢弃: %r", text)

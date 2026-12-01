@@ -74,7 +74,9 @@ class ReplyConfig:
 
 @dataclass
 class OutboundConfig:
-    send_interval_seconds: float = 1.2
+    #: 发送间隔:B 站 msg/send 有服务端冷却(约 1 条/秒),间隔过小第二条
+    #: 会被静默拦截(客户端看着像发成功)。默认 3 秒留足余量。
+    send_interval_seconds: float = 3.0
     queue_size: int = 20
     dry_run: bool = True             # 演练模式:只记录不真的发弹幕(安全默认值)
 
@@ -221,10 +223,10 @@ def _validate(cfg: AppConfig) -> None:
     if not 1 <= cfg.reply.max_reply_len <= 100:
         raise ConfigError(
             f"reply.max_reply_len 应在 1~100 之间: {cfg.reply.max_reply_len}")
-    if cfg.outbound.send_interval_seconds < 0.5:
+    if cfg.outbound.send_interval_seconds < 1.0:
         raise ConfigError(
-            f"outbound.send_interval_seconds 最低 0.5(低于会触发 B 站风控): "
-            f"{cfg.outbound.send_interval_seconds}")
+            f"outbound.send_interval_seconds 最低 1.0(B 站发弹幕接口有服务端"
+            f"冷却,低于会被静默拦截): {cfg.outbound.send_interval_seconds}")
     if not 1 <= cfg.outbound.queue_size <= 100:
         raise ConfigError(
             f"outbound.queue_size 应在 1~100 之间: {cfg.outbound.queue_size}")
