@@ -22,9 +22,11 @@ _DEFAULT_RETENTION_DAYS = 30
 
 class DanmakuStore:
     def __init__(self, db_path: str | Path = "data/danmaku.db",
-                 retention_days: int = _DEFAULT_RETENTION_DAYS) -> None:
+                 retention_days: int = _DEFAULT_RETENTION_DAYS,
+                 room_id: int = 0) -> None:
         self._path = Path(db_path)
         self._retention_days = retention_days
+        self._room_id = room_id   # 数据归属房间:插入打标,查询按此过滤
         # sqlite3 连接非线程安全,弹幕回调都在事件循环线程里,用检查线程保障
         self._lock = threading.Lock()
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,7 +76,17 @@ class DanmakuStore:
                 "CREATE INDEX IF NOT EXISTS idx_gift_date ON gift_events(date)")
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_gift_uid ON gift_events(uid)")
+            self._migrate_add_room_id()
             self._conn.commit()
+
+    def _migrate_add_room_id(self) -> None:
+        """旧表没有 room_id 列:补列,历史数据标 0(未知房间,不参与房间过滤)。"""
+        for table in ("danmaku", "gift_events"):
+            cols = [r[1] for r in self._conn.execute(f"PRAGMA table_info({table})")]
+            if "room_id" not in cols:
+                self._conn.execute(
+                    f"ALTER TABLE {table} ADD COLUMN room_id INTEGER DEFAULT 0")
+                logger.info("%s 表已补 room_id 列(历史数据标记为未知房间)", table)
 
     def record(self, uid: int, uname: str, text: str, ts: Optional[float] = None) -> None:
         """记一条弹幕。任何异常都吞掉记日志——存储故障不能影响机器人运行。"""
@@ -83,8 +95,8 @@ class DanmakuStore:
             date = time.strftime("%Y-%m-%d", time.localtime(t))
             with self._lock:
                 self._conn.execute(
-                    "INSERT INTO danmaku (ts, date, uid, uname, text) VALUES (?,?,?,?,?)",
-                    (int(t), date, uid, uname, text),
+                    "INSERT INTO danmaku (ts, date, uid, uname, text, room_id) VALUES (?,?,?,?,?,?)",
+                    (int(t), date, uid, uname, text, self._room_id),
                 )
                 self._conn.commit()
         except Exception as exc:  # noqa: BLE001
@@ -92,11 +104,11 @@ class DanmakuStore:
 
     def query(self, date: str = "", limit: int = 200, offset: int = 0,
               before_id: int = 0) -> list[dict]:
-        """按日期查弹幕,倒序(最新在前)。date 为空查全部。"""
-        sql = "SELECT id, ts, uid, uname, text FROM danmaku"
-        params: list = []
+        """按日期查弹幕,倒序(最新在前)。date 为空查全部。仅当前房间。"""
+        sql = "SELECT id, ts, uid, uname, text FROM danmaku WHERE room_id = ?"
+        params: list = [self._room_id]
         if date:
-            sql += " WHERE date = ?"
+            sql += " AND date = ?"
             params.append(date)
         if before_id:
             sql += " WHERE " if not date else " AND "
@@ -112,11 +124,11 @@ class DanmakuStore:
         ]
 
     def list_dates(self, limit: int = 30) -> list[tuple[str, int]]:
-        """有弹幕记录的日期和条数,倒序。"""
+        """当前房间有弹幕记录的日期和条数,倒序。"""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT date, COUNT(*) FROM danmaku GROUP BY date ORDER BY date DESC LIMIT ?",
-                (limit,),
+                "SELECT date, COUNT(*) FROM danmaku WHERE room_id = ? GROUP BY date ORDER BY date DESC LIMIT ?",
+                (self._room_id, limit),
             ).fetchall()
         return [(r[0], r[1]) for r in rows]
 
@@ -134,8 +146,8 @@ class DanmakuStore:
                 cur = self._conn.execute("""
                     INSERT OR IGNORE INTO gift_events
                         (ts, date, kind, uid, uname, gift_name, num, coin, yuan,
-                         is_blindbox, bb_cost, bb_value, bb_profit, dedupe_key)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                         is_blindbox, bb_cost, bb_value, bb_profit, dedupe_key, room_id)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, (
                     int(ev["ts"]), ev["date"], ev["kind"], int(ev["uid"]),
                     ev["uname"], ev["gift_name"], int(ev["num"]),
@@ -143,6 +155,7 @@ class DanmakuStore:
                     int(ev.get("is_blindbox", 0)),
                     float(ev.get("bb_cost", 0)), float(ev.get("bb_value", 0)),
                     float(ev.get("bb_profit", 0)), ev.get("dedupe_key") or None,
+                    self._room_id,
                 ))
                 self._conn.commit()
                 return cur.rowcount > 0
@@ -151,17 +164,19 @@ class DanmakuStore:
             return False
 
     def _gift_scope_where(self, scope: str) -> tuple[str, list]:
-        """scope: today → 本地今天;month → 本月;all → 全部。"""
+        """scope: today → 本地今天;month → 本月;all → 全部。始终限定当前房间。"""
+        conds = ["room_id = ?"]
+        params: list = [self._room_id]
         if scope == "today":
-            d = time.strftime("%Y-%m-%d")
-            return "WHERE date = ?", [d]
-        if scope == "month":
-            m = time.strftime("%Y-%m")
-            return "WHERE date LIKE ?", [m + "%"]
-        return "", []
+            conds.append("date = ?")
+            params.append(time.strftime("%Y-%m-%d"))
+        elif scope == "month":
+            conds.append("date LIKE ?")
+            params.append(time.strftime("%Y-%m") + "%")
+        return "WHERE " + " AND ".join(conds), params
 
     def gift_summary(self, scope: str = "today") -> dict:
-        """总览:收入(元)、件数、盲盒盈亏。"""
+        """总览:收入(元)、件数、盲盒盈亏。仅当前房间。"""
         where, params = self._gift_scope_where(scope)
         with self._lock:
             row = self._conn.execute(f"""
@@ -193,12 +208,13 @@ class DanmakuStore:
         ]
 
     def gift_records(self, limit: int = 50, before_id: int = 0) -> list[dict]:
-        """最近礼物明细(倒序分页)。"""
+        """最近礼物明细(倒序分页)。仅当前房间。"""
         with self._lock:
-            sql = "SELECT id, ts, kind, uid, uname, gift_name, num, yuan, is_blindbox, bb_profit FROM gift_events"
-            params: list = []
+            sql = ("SELECT id, ts, kind, uid, uname, gift_name, num, yuan, is_blindbox, bb_profit "
+                   "FROM gift_events WHERE room_id = ?")
+            params: list = [self._room_id]
             if before_id:
-                sql += " WHERE id < ?"
+                sql += " AND id < ?"
                 params.append(before_id)
             sql += " ORDER BY id DESC LIMIT ?"
             params.append(limit)
@@ -211,11 +227,16 @@ class DanmakuStore:
         ]
 
     def cleanup(self) -> int:
-        """删除超过保留期的记录,返回删除条数。启动时和每日触发。"""
+        """删除超过保留期的记录(仅当前房间),返回删除条数。启动时触发。"""
         cutoff = int(time.time()) - self._retention_days * 86400
         try:
             with self._lock:
-                cur = self._conn.execute("DELETE FROM danmaku WHERE ts < ?", (cutoff,))
+                cur = self._conn.execute(
+                    "DELETE FROM danmaku WHERE ts < ? AND room_id = ?",
+                    (cutoff, self._room_id))
+                self._conn.execute(
+                    "DELETE FROM gift_events WHERE ts < ? AND room_id = ?",
+                    (cutoff, self._room_id))
                 self._conn.commit()
                 return cur.rowcount
         except Exception as exc:  # noqa: BLE001

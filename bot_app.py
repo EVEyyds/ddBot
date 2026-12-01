@@ -70,7 +70,7 @@ class BotApp:
                 logger.warning("获取 bot 昵称失败(弹幕 @机器人 将不触发回复): %r", exc)
                 self.bot_uname = ""
 
-        self.store = DanmakuStore()
+        self.store = DanmakuStore(room_id=cfg.bot.room_id)
         removed = self.store.cleanup()
         if removed:
             logger.info("已清理 %s 条过期弹幕记录", removed)
