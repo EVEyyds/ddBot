@@ -136,11 +136,12 @@ async def prepare(result: dict | None = None):
     _status.web_port = port
     # 无控制台环境(双击托盘 exe)下 sys.stdout 是 None,uvicorn 的日志
     # 格式器会调 sys.stdout.isatty() 直接炸掉 → 禁用 uvicorn 自带日志配置
-    # (我们自己的日志链路不受影响)
+    # (我们自己的日志链路不受影响);有控制台时传 uvicorn 默认 dict
     import sys
+    from uvicorn.config import LOGGING_CONFIG
     server_cfg = uvicorn.Config(
         web_server.app, host=cfg.web.host, port=port, log_level="warning",
-        log_config=None if sys.stdout is None else "default")
+        log_config=None if sys.stdout is None else LOGGING_CONFIG)
     server = uvicorn.Server(server_cfg)
     logger.info("Web 管理后台: http://%s:%s", cfg.web.host, port)
     if result is not None:
