@@ -127,10 +127,33 @@ class DanmakuClient:
 
         # ── 礼物/上舰/SC(v0.2 礼物统计)────────────────────
         # COMBO_SEND 是连击汇总(无明细),明细已在 SEND_GIFT 逐条计过,不监听
+        # SEND_GIFT_V2/UNIVERSAL_EVENT_GIFT(_V2) 是 2026-07 起灰度的新协议
+        # (protobuf 编码),不监听它们礼物统计就是 0(踩坑实录见 core/gift_v2.py)
         @danmaku.on("SEND_GIFT")
         async def _on_gift(event: dict) -> None:
             await self._on_event(Event(
                 type="gift", uid=0, uname="", text="",
+                raw=event, ts=time.time(),
+            ))
+
+        @danmaku.on("SEND_GIFT_V2")
+        async def _on_gift_v2(event: dict) -> None:
+            await self._on_event(Event(
+                type="gift_v2", uid=0, uname="", text="",
+                raw=event, ts=time.time(),
+            ))
+
+        @danmaku.on("UNIVERSAL_EVENT_GIFT")
+        async def _on_ueg(event: dict) -> None:
+            await self._on_event(Event(
+                type="gift", uid=0, uname="", text="",
+                raw=event, ts=time.time(),
+            ))
+
+        @danmaku.on("UNIVERSAL_EVENT_GIFT_V2")
+        async def _on_ueg_v2(event: dict) -> None:
+            await self._on_event(Event(
+                type="gift_v2", uid=0, uname="", text="",
                 raw=event, ts=time.time(),
             ))
 

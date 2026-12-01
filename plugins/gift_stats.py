@@ -149,19 +149,40 @@ class GiftStatsPlugin:
     # ── 事件入口 ─────────────────────────────────────────
 
     async def on_event(self, event: Event) -> None:
-        if event.type == "gift":
-            await self._on_gift(event.raw, event.ts)
+        if event.type in ("gift", "gift_v2"):
+            await self._on_gift_raw(event.raw, event.ts)
         elif event.type == "guard":
             await self._on_guard(event.raw, event.ts)
         elif event.type == "sc":
             await self._on_sc(event.raw, event.ts)
 
-    # ── 三类事件 → 统一入账结构 ───────────────────────────
-
-    async def _on_gift(self, raw: dict, ts: float) -> None:
-        payload = _extract_gift_payload(raw)
-        if payload is None:
+    async def _on_gift_raw(self, raw: dict, ts: float) -> None:
+        """礼物事件统一入口:优先 JSON 平铺字段,没有再走 protobuf 解码
+        (SEND_GIFT_V2 的礼物数据在 data.data.pb,base64 protobuf)。"""
+        data = raw.get("data", {})
+        inner = data.get("data") if isinstance(data, dict) else None
+        inner = inner if isinstance(inner, dict) else {}
+        pb = inner.get("pb")
+        if pb:
+            # 有 pb 必须走 protobuf 解码;注意 data.data 里只有 pb 时
+            # 不能走 JSON 分支(那会得到 {"pb":…} 这种无 uid 的假 payload)
+            from core.gift_v2 import decode_send_gift_v2
+            payloads = decode_send_gift_v2(pb)
+            if not payloads:
+                logger.warning("SEND_GIFT_V2 解码失败(pb 长度 %s),礼物未记录——"
+                               "若持续出现说明协议又变了", len(pb))
+                return
+            for idx, p in enumerate(payloads):
+                p["_v2_index"] = idx   # 同批第 N 件参与去重键,防同款盲盒撞键
+                await self._process_gift_payload(p, ts)
             return
+        payload = _extract_gift_payload(raw)
+        if payload is not None:
+            await self._process_gift_payload(payload, ts)
+            return
+        logger.debug("礼物事件无可用数据(JSON 与 pb 均缺失): %s", str(raw)[:150])
+
+    async def _process_gift_payload(self, payload: dict, ts: float) -> None:
         uid = _safe_int(payload.get("uid"))
         if uid <= 0:
             # 凭据未生效时 B 站抹掉 uid,无法归属,丢弃并告警
