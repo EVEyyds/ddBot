@@ -51,7 +51,8 @@ class BlindboxQueryPlugin:
     async def on_start(self) -> None:
         try:
             from bilibili_api import live
-            info = await live.get_room_info(room_id=self._cfg.bot.room_id)
+            room = live.LiveRoom(room_display_id=self._cfg.bot.room_id)
+            info = await room.get_room_info()
             self._owner_uid = int(info.get("room_info", {}).get("uid", 0))
             if self._owner_uid:
                 logger.info("盲盒查询:房间主播 uid=%s", self._owner_uid)
