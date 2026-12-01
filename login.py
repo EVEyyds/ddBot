@@ -63,12 +63,21 @@ async def main() -> int:
         return 1
 
     print("\n>> 登录成功!正在保存凭据…")
-    save_credential(credential)
+    # 存入 accounts/<uid>/(与 Web 扫码同一逻辑),否则多账号模式下
+    # resolve_active_credential 优先读 accounts/,CLI 登录会"保存成功但不生效"
+    uid = str(getattr(credential, "dedeuserid", "") or "")
+    if uid.isdigit():
+        from auth.credential import save_account
+        save_account(credential, uid)
+        print(f">> 已保存账号 {uid}")
+    else:
+        save_credential(credential)
 
     print(">> 正在校验凭据有效性…")
     valid = await validate_credential(credential)
     if valid is True:
         print(">> 凭据校验通过,可以启动机器人了:python main.py")
+        print(">> (若 Web 页面里启用的是其他账号,请在管理后台切换或清除 account_uid)")
     elif valid is None:
         print("!! 暂时无法连接 B 站校验(网络问题),凭据已保存;若启动后提示登录失效再重扫")
     else:
