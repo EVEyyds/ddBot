@@ -18,6 +18,7 @@ class BotStatus:
         self.connected: bool = False       # 弹幕连接是否在线
         self.needs_login: bool = False     # 凭据失效,等待重新扫码
         self.room_id: int = 0
+        self.web_port: int = 0             # Web 实际监听端口(端口顺延后非配置值)
         self.replies_today: int = 0        # 今日回复条数(内存计数,重启归零)
         self.started_at: float = time.time()
 
@@ -26,6 +27,7 @@ class BotStatus:
             "connected": self.connected,
             "needs_login": self.needs_login,
             "room_id": self.room_id,
+            "web_port": self.web_port,
             "replies_today": self.replies_today,
             "uptime_seconds": int(time.time() - self.started_at),
         }

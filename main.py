@@ -132,6 +132,8 @@ async def prepare(result: dict | None = None):
                 status.needs_login = True
 
     port = _pick_free_port(cfg.web.host, cfg.web.port)
+    from state import status as _status
+    _status.web_port = port
     # 无控制台环境(双击托盘 exe)下 sys.stdout 是 None,uvicorn 的日志
     # 格式器会调 sys.stdout.isatty() 直接炸掉 → 禁用 uvicorn 自带日志配置
     # (我们自己的日志链路不受影响)

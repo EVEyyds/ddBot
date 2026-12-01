@@ -102,6 +102,10 @@ small.hint { color:var(--dim); font-size:11px; }
           <div><label>@发送者(reply_mid)</label><select id="f_at"><option value="true">开</option><option value="false">关</option></select></div>
           <div><label>发送队列容量</label><input id="f_qsize" type="number" min="1" max="100"></div>
         </div>
+        <div class="actions">
+          <button onclick="saveConfig()">保存全部配置</button>
+          <span class="msg" id="savemsg"></span>
+        </div>
       </div>
 
       <div class="card section">
@@ -117,19 +121,10 @@ small.hint { color:var(--dim); font-size:11px; }
         <div class="notice" id="loginmsg"></div>
       </div>
 
-      <div class="card section">
-        <h2>Web 后台设置</h2>
-        <div class="row">
-          <div><label>监听地址<small>(改后需重启程序)</small></label><input id="f_host"></div>
-          <div><label>端口<small>(改后需重启程序)</small></label><input id="f_port" type="number"></div>
-        </div>
-        <label>访问密码<small>(监听非本机地址时必须设置)</small></label>
-        <input id="f_pwd">
-        <div class="actions">
+      <div class="actions">
           <button onclick="saveConfig()">保存配置</button>
           <span class="msg" id="savemsg"></span>
         </div>
-        <div class="notice" id="webnotice">⚠ Web 设置已变更,保存成功——请重启 ddBot 程序后生效。</div>
       </div>
     </div>
 
@@ -164,6 +159,7 @@ let seq = 0;
 let apis = {};        // {name: {provider, api_key, base_url, model, proxy}}
 let activeName = '';
 let order = [];       // 保持 api 顺序
+let webConfig = null; // Web 监听配置(页面不再提供编辑,保存时原样回传)
 
 function headers(){ return token ? {'X-Token': token} : {}; }
 async function api(path, opts){
@@ -193,8 +189,8 @@ async function pollStatus(){
       `<span>${dry}</span>` +
       `<span>今日回复: ${s.replies_today}</span>` +
       `<span>模型: ${s.llm_model || '(未配置)'}</span>` +
+      `<span>管理页: <a href="http://127.0.0.1:${s.web_port}" target="_blank">http://127.0.1:${s.web_port}</a></span>` +
       loginTip;
-    if (s.program_restart_required) document.getElementById('webnotice').style.display='block';
   } catch(e) { /* 静默 */ }
 }
 
@@ -220,9 +216,7 @@ async function loadConfig(){
   document.getElementById('f_rand').value = String(c.reply.random_enabled);
   document.getElementById('f_dry').value = String(c.outbound.dry_run);
   document.getElementById('f_at').value = String(c.reply.at_enabled);
-  document.getElementById('f_host').value = c.web.host;
-  document.getElementById('f_port').value = c.web.port;
-  document.getElementById('f_pwd').value = c.web.password;
+  webConfig = c.web;   // 保存时原样回传,不提供编辑
   apis = c.llm.apis; activeName = c.llm.active; order = Object.keys(apis);
   renderApis();
 }
@@ -298,17 +292,12 @@ async function saveConfig(){
       queue_size: +document.getElementById('f_qsize').value,
       dry_run: document.getElementById('f_dry').value==='true',
     },
-    web: {
-      host: document.getElementById('f_host').value,
-      port: +document.getElementById('f_port').value,
-      password: document.getElementById('f_pwd').value,
-    },
+    web: webConfig,   // 原样回传,页面不提供编辑
   };
   try {
     const r = await api('/api/config', {method:'POST', headers:{...headers(),'Content-Type':'application/json'}, body: JSON.stringify(body)});
     msg.className='msg ok';
     msg.textContent = '已保存' + (r.bot_restarted ? ',bot 已重启' : '');
-    if (r.web_changed) document.getElementById('webnotice').style.display='block';
   } catch(e) {
     msg.className='msg err'; msg.textContent = '失败: ' + e.message;
   }
