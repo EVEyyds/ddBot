@@ -318,17 +318,17 @@ class GiftStatsPlugin:
         if not self._cfg.gift_stats.announce_enabled:
             return
         if kind == "guard":
-            text = f"感谢【{uname}】的【{gift_name}】x【{num}】"
+            text = f"感谢{uname}的{gift_name}x{num}"
         elif kind == "sc":
-            text = f"感谢【{uname}】的【醒目留言】x【{num}】"
+            text = f"感谢{uname}的醒目留言x{num}"
         elif is_blind:
             sign = "赚" if bb_profit >= 0 else "亏"
-            text = (f"感谢【{uname}】的【{gift_name}】x【{num}】 "
-                    f"{sign}【{abs(bb_profit):.1f}】元")
+            text = (f"感谢{uname}的{gift_name}x{num} "
+                    f"{sign}{abs(bb_profit):.1f}元")
         elif num > 1:
-            text = f"感谢【{uname}】的【{gift_name}】x【{num}】"
+            text = f"感谢{uname}的{gift_name}x{num}"
         else:
-            text = f"感谢【{uname}】的【{gift_name}】。"
+            text = f"感谢{uname}的{gift_name}。"
 
         logger.info("[礼物播报] %s", text)
         # 超 20 字硬切两条(前 20 字一条,剩余一条,仍超则截断)
