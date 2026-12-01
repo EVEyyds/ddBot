@@ -80,7 +80,7 @@ def _extract_blindbox(payload: dict) -> tuple[bool, int, int]:
     is_blind = (_truthy(blind) or _truthy(payload.get("is_blind_box"))
                 or _truthy(payload.get("blind_box")) or ("盲盒" in gift_name))
     if not is_blind:
-        return False, 0, 0
+        return False, 0, 0, ""
 
     num = max(_safe_int(payload.get("num") or payload.get("gift_num") or 1), 1)
     blind_dict = blind if isinstance(blind, dict) else {}
@@ -104,7 +104,9 @@ def _extract_blindbox(payload: dict) -> tuple[bool, int, int]:
             if _safe_int(payload.get(key)) > 0:
                 value_coin = _safe_int(payload.get(key)) * num
                 break
-    return True, cost_coin, value_coin
+    blind_name = str(blind_dict.get("original_gift_name")
+                     or blind_dict.get("gift_name") or "")
+    return True, cost_coin, value_coin, blind_name
 
 
 def _dedupe_key(payload: dict, uid: int) -> str:
@@ -214,14 +216,14 @@ class GiftStatsPlugin:
                 self._seen.pop(k, None)
         dkey = dkey[:200]
 
-        is_blind, bb_cost_coin, bb_value_coin = _extract_blindbox(payload)
+        is_blind, bb_cost_coin, bb_value_coin, blind_name = _extract_blindbox(payload)
         if not is_blind and self._cache.is_free(gift_name, coin):
             logger.debug("免费礼物忽略: %s x%s", gift_name, num)
             return
 
         self._record_and_aggregate(
             kind="gift", uid=uid, uname=uname, gift_name=gift_name, num=num,
-            coin=coin, is_blind=is_blind,
+            coin=coin, is_blind=is_blind, blind_name=blind_name,
             bb_cost=bb_cost_coin / 1000, bb_value=bb_value_coin / 1000,
             ts=ts, dkey=dkey)
 
@@ -260,7 +262,8 @@ class GiftStatsPlugin:
 
     def _record_and_aggregate(self, *, kind: str, uid: int, uname: str,
                               gift_name: str, num: int, coin: int,
-                              is_blind: bool, bb_cost: float, bb_value: float,
+                              is_blind: bool, blind_name: str = "",
+                              bb_cost: float, bb_value: float,
                               ts: float, dkey: str) -> None:
         yuan = coin / 1000
         bb_profit = bb_value - bb_cost if is_blind else 0
@@ -269,9 +272,9 @@ class GiftStatsPlugin:
                 "ts": int(ts), "date": time.strftime("%Y-%m-%d", time.localtime(ts)),
                 "kind": kind, "uid": uid, "uname": uname,
                 "gift_name": gift_name, "num": num, "coin": coin, "yuan": yuan,
-                "is_blindbox": is_blind, "bb_cost": bb_cost,
-                "bb_value": bb_value, "bb_profit": bb_profit,
-                "dedupe_key": dkey,
+                "is_blindbox": is_blind, "blindbox_name": blind_name,
+                "bb_cost": bb_cost, "bb_value": bb_value,
+                "bb_profit": bb_profit, "dedupe_key": dkey,
             })
             if not inserted:
                 return   # DB 唯一索引拦截(跨协议重复),不重复聚合/播报

@@ -64,6 +64,7 @@ class DanmakuStore:
                     coin        INTEGER NOT NULL,       -- 金瓜子总额
                     yuan        REAL    NOT NULL,       -- coin/1000
                     is_blindbox INTEGER DEFAULT 0,
+                    blindbox_name TEXT DEFAULT '',      -- 来源盲盒名(非盲盒为空)
                     bb_cost     REAL DEFAULT 0,         -- 盲盒成本(元)
                     bb_value    REAL DEFAULT 0,         -- 开出价值(元)
                     bb_profit   REAL DEFAULT 0,         -- 盈亏(元)=value-cost
@@ -80,13 +81,23 @@ class DanmakuStore:
             self._conn.commit()
 
     def _migrate_add_room_id(self) -> None:
-        """旧表没有 room_id 列:补列,历史数据标 0(未知房间,不参与房间过滤)。"""
-        for table in ("danmaku", "gift_events"):
-            cols = [r[1] for r in self._conn.execute(f"PRAGMA table_info({table})")]
-            if "room_id" not in cols:
-                self._conn.execute(
-                    f"ALTER TABLE {table} ADD COLUMN room_id INTEGER DEFAULT 0")
-                logger.info("%s 表已补 room_id 列(历史数据标记为未知房间)", table)
+        """旧表缺列时自动补齐(升级兼容)。
+
+        room_id:历史数据标 0(未知房间,不参与房间过滤);
+        blindbox_name(v0.2 新增):历史数据为空。
+        """
+        migrations = {
+            "danmaku": [("room_id", "INTEGER DEFAULT 0")],
+            "gift_events": [("room_id", "INTEGER DEFAULT 0"),
+                            ("blindbox_name", "TEXT DEFAULT ''")],
+        }
+        for table, cols in migrations.items():
+            existing = [r[1] for r in self._conn.execute(f"PRAGMA table_info({table})")]
+            for col, typedef in cols:
+                if col not in existing:
+                    self._conn.execute(
+                        f"ALTER TABLE {table} ADD COLUMN {col} {typedef}")
+                    logger.info("%s 表已补 %s 列", table, col)
 
     def record(self, uid: int, uname: str, text: str, ts: Optional[float] = None) -> None:
         """记一条弹幕。任何异常都吞掉记日志——存储故障不能影响机器人运行。"""
@@ -146,13 +157,15 @@ class DanmakuStore:
                 cur = self._conn.execute("""
                     INSERT OR IGNORE INTO gift_events
                         (ts, date, kind, uid, uname, gift_name, num, coin, yuan,
-                         is_blindbox, bb_cost, bb_value, bb_profit, dedupe_key, room_id)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                         is_blindbox, blindbox_name, bb_cost, bb_value, bb_profit,
+                         dedupe_key, room_id)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, (
                     int(ev["ts"]), ev["date"], ev["kind"], int(ev["uid"]),
                     ev["uname"], ev["gift_name"], int(ev["num"]),
                     int(ev["coin"]), float(ev["yuan"]),
                     int(ev.get("is_blindbox", 0)),
+                    ev.get("blindbox_name") or '',
                     float(ev.get("bb_cost", 0)), float(ev.get("bb_value", 0)),
                     float(ev.get("bb_profit", 0)), ev.get("dedupe_key") or None,
                     self._room_id,
@@ -210,7 +223,7 @@ class DanmakuStore:
     def gift_records(self, limit: int = 50, before_id: int = 0) -> list[dict]:
         """最近礼物明细(倒序分页)。仅当前房间。"""
         with self._lock:
-            sql = ("SELECT id, ts, kind, uid, uname, gift_name, num, yuan, is_blindbox, bb_profit "
+            sql = ("SELECT id, ts, kind, uid, uname, gift_name, num, yuan, is_blindbox, bb_profit, blindbox_name "
                    "FROM gift_events WHERE room_id = ?")
             params: list = [self._room_id]
             if before_id:
@@ -222,7 +235,8 @@ class DanmakuStore:
         return [
             {"id": r[0], "ts": r[1], "kind": r[2], "uid": r[3], "uname": r[4],
              "gift_name": r[5], "num": r[6], "yuan": round(r[7], 2),
-             "is_blindbox": r[8], "bb_profit": round(r[9], 2)}
+             "is_blindbox": r[8], "bb_profit": round(r[9], 2),
+             "blindbox_name": r[10]}
             for r in rows
         ]
 
