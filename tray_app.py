@@ -10,8 +10,10 @@
 """
 
 import logging
+import logging
 import sys
 import threading
+import time
 import webbrowser
 
 logger = logging.getLogger("ddbot.tray")
