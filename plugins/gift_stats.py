@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import time
 from typing import Optional
 
@@ -30,6 +31,15 @@ logger = logging.getLogger("ddbot.plugins.gift_stats")
 #: 免费礼物的兜底判定(事件金额为 0)
 _ANNOUNCE_MAX = 20          # 单条弹幕字数上限(超过硬切两条)
 _DEDUPE_TTL = 120.0         # 去重键内存保留时长(秒)
+
+#: 普通礼物第一条的随机感谢语(用户定稿:"表达感谢开心"类文案)
+_THANKS_PHRASES = (
+    "礼物，主包好开心！",
+    "礼物，主包开心收下啦",
+    "礼物，太感谢啦~",
+    "礼物，主包超级开心！",
+    "礼物，爱你哟~",
+)
 
 
 def _safe_int(val) -> int:
@@ -294,6 +304,7 @@ class GiftStatsPlugin:
             bucket = {
                 "uname": uname, "num": 0, "yuan": 0.0,
                 "is_blind": is_blind, "bb_profit": 0.0,
+                "blind_name": blind_name,
             }
             self._buckets[key] = bucket
         bucket["num"] += num
@@ -301,6 +312,8 @@ class GiftStatsPlugin:
         if is_blind:
             bucket["is_blind"] = True
             bucket["bb_profit"] += bb_profit
+            if blind_name and not bucket.get("blind_name"):
+                bucket["blind_name"] = blind_name   # 同批混发以首个盲盒名为准
 
         # 防抖窗口:同键 2 秒内再来 → 重置计时器;到点关窗播报
         old_timer = bucket.get("timer")
@@ -320,32 +333,45 @@ class GiftStatsPlugin:
         self._announce(
             "gift", uid, bucket["uname"], gift_name,
             bucket["num"], bucket["yuan"],
-            is_blind=bucket["is_blind"], bb_profit=bucket["bb_profit"])
+            is_blind=bucket["is_blind"], bb_profit=bucket["bb_profit"],
+            blind_name=bucket.get("blind_name", ""))
 
     def _announce(self, kind: str, uid: int, uname: str, gift_name: str,
-                  num: int, yuan: float, *, is_blind: bool, bb_profit: float) -> None:
+                  num: int, yuan: float, *, is_blind: bool, bb_profit: float,
+                  blind_name: str = "") -> None:
+        """关窗播报:统一两段式(第一条人物+动作,第二条价值明细)。
+
+        模板(用户定稿 2026-12-02):
+        - 普通礼物:① 感谢{昵称}的<随机感谢语> ② {礼物名}x{数量} 共{电池}电池
+        - 盲盒:   ① 感谢{昵称}的{礼物名}x{数量}
+                  ② {盲盒名}x{数量} 共{电池}电池 赚/亏{X.X}元
+        - 上舰:   感谢{昵称}开通{月数}个月{舰长/提督/总督}(单条,不播价值)
+        - SC:     感谢{昵称}的醒目留言(单条,不播价值)
+        任一条超 20 字自动截断。
+        """
         if not self._cfg.gift_stats.announce_enabled:
             return
         battery = int(yuan * 10)   # 1 元 = 10 电池 = 1000 金瓜子
-        if kind == "guard":
-            text = f"感谢{uname}的{gift_name}x{num} 共{battery}电池"
-        elif kind == "sc":
-            text = f"感谢{uname}的醒目留言 共{battery}电池"
-        elif is_blind:
-            sign = "赚" if bb_profit >= 0 else "亏"
-            text = (f"感谢{uname}的{gift_name}x{num} 共{battery}电池 "
-                    f"{sign}{abs(bb_profit):.1f}元")
-        elif num > 1:
-            text = f"感谢{uname}的{gift_name}x{num} 共{battery}电池"
-        else:
-            text = f"感谢{uname}的{gift_name} 共{battery}电池"
 
-        logger.info("[礼物播报] %s", text)
-        # 超 20 字硬切两条(前 20 字一条,剩余一条,仍超则截断)
-        parts = [text[:_ANNOUNCE_MAX]]
-        if len(text) > _ANNOUNCE_MAX:
-            parts.append(text[_ANNOUNCE_MAX:_ANNOUNCE_MAX * 2])
+        if kind == "guard":
+            parts = [f"感谢{uname}开通{num}个月{gift_name}"]
+        elif kind == "sc":
+            parts = [f"感谢{uname}的醒目留言"]
+        else:
+            # 第一条:感谢语(普通礼物随机一条;盲盒直接带礼物名)
+            if is_blind:
+                first = f"感谢{uname}的{gift_name}x{num}"
+                sign = "赚" if bb_profit >= 0 else "亏"
+                bb = f"{blind_name or '盲盒'}x{num}" if blind_name else "盲盒"
+                second = f"{bb} 共{battery}电池 {sign}{abs(bb_profit):.1f}元"
+            else:
+                first = f"感谢{uname}的{random.choice(_THANKS_PHRASES)}"
+                second = f"{gift_name}x{num} 共{battery}电池"
+            parts = [first, second]
+
         for part in parts:
+            part = part[:_ANNOUNCE_MAX]   # 超长截断(单条兜底)
             if part:
+                logger.info("[礼物播报] %s", part)
                 self._outbound.put(OutboundMessage(
                     text=part, reply_uid=None, source="gift_stats"))
