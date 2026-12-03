@@ -136,10 +136,14 @@ small.hint { color:var(--dim); font-size:11px; }
           <div><label>开始第2条</label><input id="f_pks2" type="text"></div>
         </div>
         <div class="row section">
-          <div><label>开始第3条(榜单)</label><input id="f_pks3" type="text"></div>
-          <div><label>结束</label><input id="f_pke" type="text"></div>
+          <div><label>开始第3条</label><input id="f_pks3" type="text"></div>
+          <div><label>开始第4条</label><input id="f_pks4" type="text"></div>
         </div>
-        <div class="tip">占位符:{nth}第几次 {uname}对手 {fans}粉丝 {guards}舰 {guard_online}在线大航海 {online}在线 {score}榜单元/结束得分;{result}=胜负结果</div>
+        <div class="row section">
+          <div><label>结束</label><input id="f_pke" type="text"></div>
+          <div></div>
+        </div>
+        <div class="tip">占位符:{nth}第几次 {uname}对手 {fans}粉丝 {guards}舰长数 {guard_online}在线舰长 {supporters}助力人数 {score}榜单金额(米);{result}=胜负结果。榜单无数据时③④自动跳过</div>
       </div>
 
       <div class="card section">
@@ -302,6 +306,7 @@ async function loadConfig(){
   document.getElementById('f_pks1').value = c.pk.template_start1;
   document.getElementById('f_pks2').value = c.pk.template_start2;
   document.getElementById('f_pks3').value = c.pk.template_start3;
+  document.getElementById('f_pks4').value = c.pk.template_start4;
   document.getElementById('f_pke').value = c.pk.template_end;
   apis = c.llm.apis; activeName = c.llm.active; order = Object.keys(apis);
   renderApis();
@@ -400,6 +405,7 @@ async function saveConfig(){
       template_start1: document.getElementById('f_pks1').value,
       template_start2: document.getElementById('f_pks2').value,
       template_start3: document.getElementById('f_pks3').value,
+      template_start4: document.getElementById('f_pks4').value,
       template_end: document.getElementById('f_pke').value,
       query_timeout_seconds: +document.getElementById('f_pktimeout').value,
       guard_cache_seconds: +document.getElementById('f_pkcache').value,

@@ -53,10 +53,11 @@ welcome:
 
 pk:
   enabled: true
-  # 开始播报三条:对手/次数/粉丝 + 舰/在线大航海/在线 + 榜单金额
-  template_start1: "{nth}次遇上 {uname}！{fans}"
-  template_start2: "{guards}舰 在线大航海{guard_online} 在线{online}"
-  template_start3: "榜单贡献{score}元"
+  # 开始播报四条(模板可改;榜单无数据时③④跳过)
+  template_start1: "第{nth}次遇上{uname}"
+  template_start2: "对手阵容：{guards}舰长，{fans}粉丝"
+  template_start3: "对面舰长{guard_online}人在线巡航"
+  template_start4: "{supporters}位观众助力，礼物累计{score}米！"
   template_end: "{result} 得分{score}"   # {result}=胜利!/对方获胜/PK结束
   query_timeout_seconds: 5    # 对手信息单接口超时(秒)
   guard_cache_seconds: 600    # 在线大航海/榜单缓存(秒)

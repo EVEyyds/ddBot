@@ -57,7 +57,7 @@ class PKReportPlugin:
         self._credential = credential       # BotApp 装配时注入(与弹幕连接同凭据)
         self._in_pk = False                 # 状态机:防开始事件重复触发
         self._last_pk_id = 0                # 同一场 PK 只报一次开始
-        self._guard_cache: dict = {}        # opp_uid → (deadline, alive, score_yuan, have_score)
+        self._guard_cache: dict = {}        # opp_uid → (deadline, alive, score_yuan, have_score, supporters)
 
     # ── 生命周期 ─────────────────────────────────────────
 
@@ -133,6 +133,7 @@ class PKReportPlugin:
             # 对手数据(粉丝/舰/在线/在线大航海/榜单)——失败不阻塞
             fans = online = guards = guard_online = 0
             score_yuan = 0.0
+            supporters = 0
             have_score = False
             if opp_uid:
                 info = await self._query_opponent(opp_uid, opp_room)
@@ -143,19 +144,24 @@ class PKReportPlugin:
                     guard_online = info.get("guard_online", 0)
                     if info.get("have_score"):
                         score_yuan = info.get("score_yuan", 0.0)
+                        supporters = info.get("supporters", 0)
                         have_score = True
 
-            # 渲染三条
+            # 渲染四条(用户定稿 2026-12-03):
+            # ① 第N次遇上【对手】 ② 对手阵容:【N】舰长,【N】粉丝
+            # ③ 对面舰长N人在线巡航 ④ 【N】位观众助力,礼物累计【N】米!
+            # 榜单无数据(刚开播/查询失败)→ ③④ 跳过
             pkcfg = self._cfg.pk
             vars_ = {
                 "nth": nth, "uname": opp_name,
                 "fans": _fmt_wan(fans), "guards": guards,
                 "guard_online": guard_online, "online": _fmt_wan(online),
-                "score": f"{score_yuan:.1f}",
+                "score": f"{score_yuan:.1f}", "supporters": supporters,
             }
-            lines = [pkcfg.template_start1, pkcfg.template_start2]
-            if have_score:
-                lines.append(pkcfg.template_start3)
+            lines = [pkcfg.template_start1, pkcfg.template_start2,
+                     pkcfg.template_start3, pkcfg.template_start4]
+            if not have_score:
+                lines = lines[:2]      # 无榜单数据:只报 ①②
             parts = []
             for tpl in lines:
                 text = tpl
@@ -164,9 +170,9 @@ class PKReportPlugin:
                 text = text.strip()
                 if text:
                     parts.append(text[:_MAX_LEN])
-            logger.info("[PK开始] 第%s次 %s | 粉%s 舰%s 在线大航海%s 在线%s 榜单%.1f元 → %s",
+            logger.info("[PK开始] 第%s次 %s | 粉%s 舰%s 在线大航海%s 在线%s 助力%s 榜单%.1f元 → %s",
                         nth, opp_name, fans, guards, guard_online, online,
-                        score_yuan, parts)
+                        supporters, score_yuan, parts)
             for p in parts:
                 self._outbound.put(OutboundMessage(
                     text=p, reply_uid=None, source="pk_report"))
@@ -254,10 +260,12 @@ class PKReportPlugin:
             result["guard_online"] = cached[1]
             result["score_yuan"] = cached[2]
             result["have_score"] = cached[3]
+            result["supporters"] = cached[4]
         else:
             alive = 0
             score_yuan = 0.0
             have_score = False
+            supporters = 0
             try:
                 room = bili_live.LiveRoom(room_display_id=room_id,
                                           credential=self._credential)
@@ -279,6 +287,7 @@ class PKReportPlugin:
                 room = bili_live.LiveRoom(room_display_id=room_id,
                                           credential=self._credential)
                 total_score = 0
+                supporters = 0
                 for page in range(1, pkcfg.max_pages + 1):
                     gnb = await asyncio.wait_for(
                         room.get_gaonengbang(page=page), timeout=timeout)
@@ -287,6 +296,8 @@ class PKReportPlugin:
                         break
                     total_score += sum(
                         _safe_int(it.get("score")) for it in items)
+                    supporters += sum(1 for it in items
+                                      if _safe_int(it.get("score")) > 0)
                     have_score = True
                 score_yuan = total_score / pkcfg.score_per_yuan
             except Exception as exc:  # noqa: BLE001
@@ -294,7 +305,8 @@ class PKReportPlugin:
             result["guard_online"] = alive
             result["score_yuan"] = score_yuan
             result["have_score"] = have_score
+            result["supporters"] = supporters
             self._guard_cache[opp_uid] = (
                 now_mono + pkcfg.guard_cache_seconds, alive, score_yuan,
-                have_score)
+                have_score, supporters)
         return result

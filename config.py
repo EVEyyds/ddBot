@@ -105,11 +105,13 @@ class WelcomeConfig:
 @dataclass
 class PKConfig:
     enabled: bool = True             # PK 播报总开关
-    #: 开始播报两段:{uname}对手名 {nth}第几次 {fans}粉丝数 {guards}舰数
-    #: {guard_online}在线大航海 {online}在线人数
-    template_start1: str = "{nth}次遇上 {uname}！{fans}"
-    template_start2: str = "{guards}舰 在线大航海{guard_online} 在线{online}"
-    template_start3: str = "榜单贡献{score}元"
+    #: 开始播报四条(用户定稿 2026-12-03):
+    #: {nth}第几次 {uname}对手 {fans}粉丝 {guards}舰数 {supporters}助力人数
+    #: {guard_online}在线大航海 {online}在线人数 {score}榜单金额(米)
+    template_start1: str = "第{nth}次遇上{uname}"
+    template_start2: str = "对手阵容：{guards}舰长，{fans}粉丝"
+    template_start3: str = "对面舰长{guard_online}人在线巡航"
+    template_start4: str = "{supporters}位观众助力，礼物累计{score}米！"
     template_end: str = "{result} 得分{score}"   # {result}胜利!/对方获胜 {score}得分
     query_timeout_seconds: float = 5.0   # 对手信息单接口超时(秒)
     guard_cache_seconds: float = 600.0   # 在线大航海/榜单缓存(秒),防翻页轰炸
@@ -223,6 +225,7 @@ _PY_TYPES: dict[tuple[str, str], type] = {
     ("PKConfig", "template_start1"): str,
     ("PKConfig", "template_start2"): str,
     ("PKConfig", "template_start3"): str,
+    ("PKConfig", "template_start4"): str,
     ("PKConfig", "template_end"): str,
     ("PKConfig", "query_timeout_seconds"): float,
     ("PKConfig", "guard_cache_seconds"): float,
