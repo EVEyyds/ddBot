@@ -249,6 +249,23 @@ class DanmakuClient:
                 raw=event, ts=time.time(),
             ))
 
+        # ── 进房欢迎(v0.2)────────────────────────────────
+        # INTERACT_WORD_V2 是主事件(pb_decoded.privilege_type 区分大航海);
+        # WELCOME_GUARD 是兜底(大航海用户进房必推,有时比 V2 更准时)
+        @danmaku.on("INTERACT_WORD_V2")
+        async def _on_enter(event: dict) -> None:
+            await self._on_event(Event(
+                type="enter", uid=0, uname="", text="",
+                raw=event, ts=time.time(),
+            ))
+
+        @danmaku.on("WELCOME_GUARD")
+        async def _on_welcome_guard(event: dict) -> None:
+            await self._on_event(Event(
+                type="enter_guard", uid=0, uname="", text="",
+                raw=event, ts=time.time(),
+            ))
+
         self._danmaku = danmaku
         logger.info("正在连接直播间 %s …", self._room_id)
         # 状态监视:connect() 会阻塞运行到断开为止,connected 与否必须由

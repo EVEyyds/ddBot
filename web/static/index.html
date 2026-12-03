@@ -110,6 +110,21 @@ small.hint { color:var(--dim); font-size:11px; }
           <button onclick="saveConfig()">保存全部配置</button>
           <span class="msg" id="savemsg"></span>
         </div>
+        <h2 style="margin-top:14px">进房欢迎</h2>
+        <div class="row section">
+          <div><label>欢迎开关</label><select id="f_welcome"><option value="true">开</option><option value="false">关</option></select></div>
+          <div><label>同人冷却(秒)</label><input id="f_wcool" type="number" min="0"></div>
+          <div><label>欢迎语长度上限(字)</label><input id="f_wlen" type="number" min="5" max="100"></div>
+        </div>
+        <div class="row section">
+          <div><label>普通观众</label><input id="f_wtpl_n" type="text" placeholder="欢迎 {uname} 来到直播间~"></div>
+          <div><label>舰长</label><input id="f_wtpl_c" type="text" placeholder="欢迎舰长 {uname} 回家~"></div>
+        </div>
+        <div class="row section">
+          <div><label>提督</label><input id="f_wtpl_cmd" type="text" placeholder="欢迎提督 {uname} 大驾光临~"></div>
+          <div><label>总督</label><input id="f_wtpl_g" type="text" placeholder="欢迎总督 {uname} 莅临直播间~"></div>
+        </div>
+        <div class="tip">模板用 {uname} 代表观众昵称;清空某等级模板 = 该等级不欢迎</div>
       </div>
 
       <div class="card section">
@@ -259,6 +274,13 @@ async function loadConfig(){
   document.getElementById('f_gift_announce').value = String(c.gift_stats.announce_enabled);
   document.getElementById('f_bbq').value = String(c.gift_stats.blindbox_query_enabled);
   document.getElementById('f_bbqcool').value = c.gift_stats.blindbox_query_cooldown_seconds;
+  document.getElementById('f_welcome').value = String(c.welcome.enabled);
+  document.getElementById('f_wcool').value = c.welcome.user_cooldown_seconds;
+  document.getElementById('f_wlen').value = c.welcome.max_len;
+  document.getElementById('f_wtpl_n').value = c.welcome.template_normal;
+  document.getElementById('f_wtpl_c').value = c.welcome.template_captain;
+  document.getElementById('f_wtpl_cmd').value = c.welcome.template_commander;
+  document.getElementById('f_wtpl_g').value = c.welcome.template_governor;
   apis = c.llm.apis; activeName = c.llm.active; order = Object.keys(apis);
   renderApis();
 }
@@ -341,6 +363,15 @@ async function saveConfig(){
       announce_enabled: document.getElementById('f_gift_announce').value==='true',
       blindbox_query_enabled: document.getElementById('f_bbq').value==='true',
       blindbox_query_cooldown_seconds: +document.getElementById('f_bbqcool').value,
+    },
+    welcome: {
+      enabled: document.getElementById('f_welcome').value==='true',
+      template_normal: document.getElementById('f_wtpl_n').value,
+      template_captain: document.getElementById('f_wtpl_c').value,
+      template_commander: document.getElementById('f_wtpl_cmd').value,
+      template_governor: document.getElementById('f_wtpl_g').value,
+      user_cooldown_seconds: +document.getElementById('f_wcool').value,
+      max_len: +document.getElementById('f_wlen').value,
     },
   };
   try {

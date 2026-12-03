@@ -92,6 +92,17 @@ class GiftStatsConfig:
 
 
 @dataclass
+class WelcomeConfig:
+    enabled: bool = True             # 进房欢迎总开关
+    template_normal: str = "欢迎 {uname} 来到直播间~"      # 普通观众
+    template_captain: str = "欢迎舰长 {uname} 回家~"       # 舰长(privilege_type=3)
+    template_commander: str = "欢迎提督 {uname} 大驾光临~"  # 提督(2)
+    template_governor: str = "欢迎总督 {uname} 莅临直播间~" # 总督(1)
+    user_cooldown_seconds: int = 300    # 同人冷却(秒),防进出房刷屏
+    max_len: int = 20                   # 欢迎语截断长度
+
+
+@dataclass
 class WebConfig:
     host: str = "127.0.0.1"          # 改 0.0.0.0 必须设密码
     port: int = 19800
@@ -105,6 +116,7 @@ class AppConfig:
     reply: ReplyConfig = field(default_factory=ReplyConfig)
     outbound: OutboundConfig = field(default_factory=OutboundConfig)
     gift_stats: GiftStatsConfig = field(default_factory=GiftStatsConfig)
+    welcome: WelcomeConfig = field(default_factory=WelcomeConfig)
     web: WebConfig = field(default_factory=WebConfig)
 
 
@@ -184,6 +196,13 @@ _PY_TYPES: dict[tuple[str, str], type] = {
     ("GiftStatsConfig", "combo_window_seconds"): float,
     ("GiftStatsConfig", "blindbox_query_enabled"): bool,
     ("GiftStatsConfig", "blindbox_query_cooldown_seconds"): int,
+    ("WelcomeConfig", "enabled"): bool,
+    ("WelcomeConfig", "template_normal"): str,
+    ("WelcomeConfig", "template_captain"): str,
+    ("WelcomeConfig", "template_commander"): str,
+    ("WelcomeConfig", "template_governor"): str,
+    ("WelcomeConfig", "user_cooldown_seconds"): int,
+    ("WelcomeConfig", "max_len"): int,
     ("WebConfig", "host"): str,
     ("WebConfig", "port"): int,
     ("WebConfig", "password"): str,
@@ -237,6 +256,11 @@ def _validate(cfg: AppConfig) -> None:
     if cfg.gift_stats.blindbox_query_cooldown_seconds < 0:
         raise ConfigError(
             "gift_stats.blindbox_query_cooldown_seconds 不能为负")
+    if cfg.welcome.user_cooldown_seconds < 0:
+        raise ConfigError("welcome.user_cooldown_seconds 不能为负")
+    if not 5 <= cfg.welcome.max_len <= 100:
+        raise ConfigError(
+            f"welcome.max_len 应在 5~100 之间: {cfg.welcome.max_len}")
     host = cfg.web.host.strip()
     if host not in ("127.0.0.1", "localhost") and not cfg.web.password:
         raise ConfigError(
@@ -292,6 +316,7 @@ def _cfg_from_raw(raw) -> AppConfig:
     for section, cls in (
         ("bot", BotConfig), ("reply", ReplyConfig),
         ("outbound", OutboundConfig), ("gift_stats", GiftStatsConfig),
+        ("welcome", WelcomeConfig),
         ("web", WebConfig),
     ):
         value = raw.get(section)

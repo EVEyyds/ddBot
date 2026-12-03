@@ -42,6 +42,15 @@ gift_stats:
   blindbox_query_enabled: true         # 盲盒查询指令(今日盲盒/本月盲盒等)
   blindbox_query_cooldown_seconds: 10  # 查询冷却(秒),防刷屏
 
+welcome:
+  enabled: true                                  # 进房欢迎总开关
+  template_normal: "欢迎 {uname} 来到直播间~"     # 普通观众
+  template_captain: "欢迎舰长 {uname} 回家~"      # 舰长
+  template_commander: "欢迎提督 {uname} 大驾光临~" # 提督
+  template_governor: "欢迎总督 {uname} 莅临直播间~" # 总督
+  user_cooldown_seconds: 300   # 同人冷却(秒),防进出房刷屏
+  max_len: 20                  # 欢迎语截断长度
+
 web:
   host: 127.0.0.1           # 改 0.0.0.0 供局域网访问,必须设置密码
   port: 19800

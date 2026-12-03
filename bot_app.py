@@ -86,10 +86,14 @@ class BotApp:
         from plugins.ai_reply import AiReplyPlugin
         from plugins.gift_stats import GiftStatsPlugin
         from plugins.blindbox_query import BlindboxQueryPlugin
+        from plugins.welcome import WelcomePlugin
         self.manager.register(GiftStatsPlugin(cfg, self.store, self.outbound,
                                               self._price_cache))
         self.manager.register(BlindboxQueryPlugin(cfg, self.store, self.outbound))
         self.manager.register(AiReplyPlugin(cfg, cfg.bot.bot_name, self.outbound))
+        self._welcome = WelcomePlugin(cfg, self.outbound)
+        self._welcome._bot_uid = self.bot_uid   # 过滤自己的进房事件
+        self.manager.register(self._welcome)
         await self.manager.start_all()
 
         self.client = DanmakuClient(
@@ -108,6 +112,7 @@ class BotApp:
         if not self._running:
             return
         self._running = False
+        self._welcome = None
         if self._queue_task is not None:
             self._queue_task.cancel()
             try:
