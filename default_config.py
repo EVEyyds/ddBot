@@ -51,6 +51,18 @@ welcome:
   user_cooldown_seconds: 300   # 同人冷却(秒),防进出房刷屏
   max_len: 20                  # 欢迎语截断长度
 
+pk:
+  enabled: true
+  # 开始播报三条:对手/次数/粉丝 + 舰/在线大航海/在线 + 榜单金额
+  template_start1: "{nth}次遇上 {uname}！{fans}"
+  template_start2: "{guards}舰 在线大航海{guard_online} 在线{online}"
+  template_start3: "榜单贡献{score}元"
+  template_end: "{result} 得分{score}"   # {result}=胜利!/对方获胜/PK结束
+  query_timeout_seconds: 5    # 对手信息单接口超时(秒)
+  guard_cache_seconds: 600    # 在线大航海/榜单缓存(秒)
+  score_per_yuan: 100         # 高能榜 score→元(1贡献=0.01元)
+  max_pages: 5                # 大航海/榜单最多翻页
+
 web:
   host: 127.0.0.1           # 改 0.0.0.0 供局域网访问,必须设置密码
   port: 19800

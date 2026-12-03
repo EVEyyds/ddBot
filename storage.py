@@ -78,6 +78,16 @@ class DanmakuStore:
                 "CREATE INDEX IF NOT EXISTS idx_gift_date ON gift_events(date)")
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_gift_uid ON gift_events(uid)")
+            self._conn.execute("""
+                CREATE TABLE IF NOT EXISTS pk_matches (
+                    room_id     INTEGER NOT NULL,
+                    opp_uid     INTEGER NOT NULL,       -- 对手 uid
+                    opp_uname   TEXT    NOT NULL,
+                    count       INTEGER NOT NULL,       -- 累计匹配次数
+                    last_ts     INTEGER NOT NULL,       -- 最近一次匹配时间
+                    PRIMARY KEY (room_id, opp_uid)
+                )
+            """)
             self._migrate_add_room_id()
             self._conn.commit()
 
@@ -240,6 +250,28 @@ class DanmakuStore:
              "blindbox_name": r[10]}
             for r in rows
         ]
+
+    def pk_match_bump(self, opp_uid: int, opp_uname: str) -> int:
+        """PK 匹配计数:对手 uid 自增一次,返回这是第几次匹配(持久化,重启不丢)。"""
+        try:
+            with self._lock:
+                self._conn.execute("""
+                    INSERT INTO pk_matches (room_id, opp_uid, opp_uname, count, last_ts)
+                    VALUES (?, ?, ?, 1, ?)
+                    ON CONFLICT(room_id, opp_uid)
+                    DO UPDATE SET count = count + 1,
+                                  opp_uname = excluded.opp_uname,
+                                  last_ts = excluded.last_ts
+                """, (self._room_id, int(opp_uid), opp_uname, int(time.time())))
+                self._conn.commit()
+                row = self._conn.execute(
+                    "SELECT count FROM pk_matches WHERE room_id = ? AND opp_uid = ?",
+                    (self._room_id, int(opp_uid)),
+                ).fetchone()
+                return int(row[0]) if row else 1
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("PK 匹配计数失败(按 1 处理): %r", exc)
+            return 1
 
     def blindbox_stats(self, scope: str, uid: int = 0,
                         month: Optional[int] = None) -> dict:

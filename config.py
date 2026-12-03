@@ -103,6 +103,21 @@ class WelcomeConfig:
 
 
 @dataclass
+class PKConfig:
+    enabled: bool = True             # PK 播报总开关
+    #: 开始播报两段:{uname}对手名 {nth}第几次 {fans}粉丝数 {guards}舰数
+    #: {guard_online}在线大航海 {online}在线人数
+    template_start1: str = "{nth}次遇上 {uname}！{fans}"
+    template_start2: str = "{guards}舰 在线大航海{guard_online} 在线{online}"
+    template_start3: str = "榜单贡献{score}元"
+    template_end: str = "{result} 得分{score}"   # {result}胜利!/对方获胜 {score}得分
+    query_timeout_seconds: float = 5.0   # 对手信息单接口超时(秒)
+    guard_cache_seconds: float = 600.0   # 在线大航海/榜单缓存(秒),防翻页轰炸
+    score_per_yuan: float = 100.0        # 高能榜 score→元 换算(1贡献=0.01元)
+    max_pages: int = 5                   # 大航海/榜单最多翻页数
+
+
+@dataclass
 class WebConfig:
     host: str = "127.0.0.1"          # 改 0.0.0.0 必须设密码
     port: int = 19800
@@ -117,6 +132,7 @@ class AppConfig:
     outbound: OutboundConfig = field(default_factory=OutboundConfig)
     gift_stats: GiftStatsConfig = field(default_factory=GiftStatsConfig)
     welcome: WelcomeConfig = field(default_factory=WelcomeConfig)
+    pk: PKConfig = field(default_factory=PKConfig)
     web: WebConfig = field(default_factory=WebConfig)
 
 
@@ -203,6 +219,15 @@ _PY_TYPES: dict[tuple[str, str], type] = {
     ("WelcomeConfig", "template_governor"): str,
     ("WelcomeConfig", "user_cooldown_seconds"): int,
     ("WelcomeConfig", "max_len"): int,
+    ("PKConfig", "enabled"): bool,
+    ("PKConfig", "template_start1"): str,
+    ("PKConfig", "template_start2"): str,
+    ("PKConfig", "template_start3"): str,
+    ("PKConfig", "template_end"): str,
+    ("PKConfig", "query_timeout_seconds"): float,
+    ("PKConfig", "guard_cache_seconds"): float,
+    ("PKConfig", "score_per_yuan"): float,
+    ("PKConfig", "max_pages"): int,
     ("WebConfig", "host"): str,
     ("WebConfig", "port"): int,
     ("WebConfig", "password"): str,
@@ -261,6 +286,12 @@ def _validate(cfg: AppConfig) -> None:
     if not 5 <= cfg.welcome.max_len <= 100:
         raise ConfigError(
             f"welcome.max_len 应在 5~100 之间: {cfg.welcome.max_len}")
+    if not 1 <= cfg.pk.max_pages <= 20:
+        raise ConfigError(f"pk.max_pages 应在 1~20 之间: {cfg.pk.max_pages}")
+    if cfg.pk.score_per_yuan <= 0:
+        raise ConfigError("pk.score_per_yuan 必须为正数")
+    if cfg.pk.query_timeout_seconds <= 0:
+        raise ConfigError("pk.query_timeout_seconds 必须为正数")
     host = cfg.web.host.strip()
     if host not in ("127.0.0.1", "localhost") and not cfg.web.password:
         raise ConfigError(
@@ -316,7 +347,7 @@ def _cfg_from_raw(raw) -> AppConfig:
     for section, cls in (
         ("bot", BotConfig), ("reply", ReplyConfig),
         ("outbound", OutboundConfig), ("gift_stats", GiftStatsConfig),
-        ("welcome", WelcomeConfig),
+        ("welcome", WelcomeConfig), ("pk", PKConfig),
         ("web", WebConfig),
     ):
         value = raw.get(section)

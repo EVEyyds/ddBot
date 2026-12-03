@@ -266,6 +266,28 @@ class DanmakuClient:
                 raw=event, ts=time.time(),
             ))
 
+        # ── PK(v0.2)──────────────────────────────────────
+        # PK 事件名多变(PK_BATTLE_PRE/START/START_NEW/PROCESS/SETTLE/
+        # SETTLE_V2/END…),逐个注册不如通配:AsyncEvent 支持 __ALL__,
+        # 这里只拦 PK_ 开头的,其余原样放行给已注册的处理器。
+        # 注意:__ALL__ 的 kwargs = {"name": 事件名, "data": [原始dict]}
+        # (data 是列表包装,必须取 [0];抓包脚本已验证此结构)
+        @danmaku.on("__ALL__")
+        async def _on_pk_any(kwargs: dict) -> None:
+            name = str(kwargs.get("name", ""))
+            if not name.upper().startswith("PK_"):
+                return
+            payload = kwargs.get("data")
+            if isinstance(payload, list) and payload:
+                payload = payload[0]
+            if not isinstance(payload, dict):
+                return
+            await self._on_event(Event(
+                type="pk", uid=0, uname="", text=name,   # text 暂存事件名
+                raw={"data": payload},   # 归一成 {"data": 原始dict} 与其他事件一致
+                ts=time.time(),
+            ))
+
         self._danmaku = danmaku
         logger.info("正在连接直播间 %s …", self._room_id)
         # 状态监视:connect() 会阻塞运行到断开为止,connected 与否必须由

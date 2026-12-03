@@ -125,6 +125,21 @@ small.hint { color:var(--dim); font-size:11px; }
           <div><label>总督</label><input id="f_wtpl_g" type="text" placeholder="欢迎总督 {uname} 莅临直播间~"></div>
         </div>
         <div class="tip">模板用 {uname} 代表观众昵称;清空某等级模板 = 该等级不欢迎</div>
+        <h2 style="margin-top:14px">PK 播报</h2>
+        <div class="row section">
+          <div><label>PK 开关</label><select id="f_pk"><option value="true">开</option><option value="false">关</option></select></div>
+          <div><label>接口超时(秒)</label><input id="f_pktimeout" type="number" step="0.5" min="1"></div>
+          <div><label>名单缓存(秒)</label><input id="f_pkcache" type="number" min="60"></div>
+        </div>
+        <div class="row section">
+          <div><label>开始第1条</label><input id="f_pks1" type="text"></div>
+          <div><label>开始第2条</label><input id="f_pks2" type="text"></div>
+        </div>
+        <div class="row section">
+          <div><label>开始第3条(榜单)</label><input id="f_pks3" type="text"></div>
+          <div><label>结束</label><input id="f_pke" type="text"></div>
+        </div>
+        <div class="tip">占位符:{nth}第几次 {uname}对手 {fans}粉丝 {guards}舰 {guard_online}在线大航海 {online}在线 {score}榜单元/结束得分;{result}=胜负结果</div>
       </div>
 
       <div class="card section">
@@ -281,6 +296,13 @@ async function loadConfig(){
   document.getElementById('f_wtpl_c').value = c.welcome.template_captain;
   document.getElementById('f_wtpl_cmd').value = c.welcome.template_commander;
   document.getElementById('f_wtpl_g').value = c.welcome.template_governor;
+  document.getElementById('f_pk').value = String(c.pk.enabled);
+  document.getElementById('f_pktimeout').value = c.pk.query_timeout_seconds;
+  document.getElementById('f_pkcache').value = c.pk.guard_cache_seconds;
+  document.getElementById('f_pks1').value = c.pk.template_start1;
+  document.getElementById('f_pks2').value = c.pk.template_start2;
+  document.getElementById('f_pks3').value = c.pk.template_start3;
+  document.getElementById('f_pke').value = c.pk.template_end;
   apis = c.llm.apis; activeName = c.llm.active; order = Object.keys(apis);
   renderApis();
 }
@@ -372,6 +394,17 @@ async function saveConfig(){
       template_governor: document.getElementById('f_wtpl_g').value,
       user_cooldown_seconds: +document.getElementById('f_wcool').value,
       max_len: +document.getElementById('f_wlen').value,
+    },
+    pk: {
+      enabled: document.getElementById('f_pk').value==='true',
+      template_start1: document.getElementById('f_pks1').value,
+      template_start2: document.getElementById('f_pks2').value,
+      template_start3: document.getElementById('f_pks3').value,
+      template_end: document.getElementById('f_pke').value,
+      query_timeout_seconds: +document.getElementById('f_pktimeout').value,
+      guard_cache_seconds: +document.getElementById('f_pkcache').value,
+      score_per_yuan: 100.0,
+      max_pages: 5,
     },
   };
   try {

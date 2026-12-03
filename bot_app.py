@@ -87,6 +87,7 @@ class BotApp:
         from plugins.gift_stats import GiftStatsPlugin
         from plugins.blindbox_query import BlindboxQueryPlugin
         from plugins.welcome import WelcomePlugin
+        from plugins.pk_report import PKReportPlugin
         self.manager.register(GiftStatsPlugin(cfg, self.store, self.outbound,
                                               self._price_cache))
         self.manager.register(BlindboxQueryPlugin(cfg, self.store, self.outbound))
@@ -94,6 +95,8 @@ class BotApp:
         self._welcome = WelcomePlugin(cfg, self.outbound)
         self._welcome._bot_uid = self.bot_uid   # 过滤自己的进房事件
         self.manager.register(self._welcome)
+        self.manager.register(PKReportPlugin(cfg, self.store, self.outbound,
+                                             credential=credential))
         await self.manager.start_all()
 
         self.client = DanmakuClient(
