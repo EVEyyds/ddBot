@@ -60,7 +60,7 @@ pk:
   template_end: "{result} 得分{score}"   # {result}=胜利!/对方获胜/PK结束
   query_timeout_seconds: 5    # 对手信息单接口超时(秒)
   guard_cache_seconds: 600    # 在线大航海/榜单缓存(秒)
-  score_per_yuan: 100         # 高能榜 score→元(1贡献=0.01元)
+  score_per_yuan: 10          # 高能榜 score→元(1贡献=0.1元)
   max_pages: 5                # 大航海/榜单最多翻页
 
 web:

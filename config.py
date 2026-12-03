@@ -113,7 +113,7 @@ class PKConfig:
     template_end: str = "{result} 得分{score}"   # {result}胜利!/对方获胜 {score}得分
     query_timeout_seconds: float = 5.0   # 对手信息单接口超时(秒)
     guard_cache_seconds: float = 600.0   # 在线大航海/榜单缓存(秒),防翻页轰炸
-    score_per_yuan: float = 100.0        # 高能榜 score→元 换算(1贡献=0.01元)
+    score_per_yuan: float = 10.0         # 高能榜 score→元 换算(1贡献=0.1元)
     max_pages: int = 5                   # 大航海/榜单最多翻页数
 
 
