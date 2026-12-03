@@ -124,7 +124,8 @@ small.hint { color:var(--dim); font-size:11px; }
           <div><label>提督</label><input id="f_wtpl_cmd" type="text" placeholder="欢迎提督 {uname} 大驾光临~"></div>
           <div><label>总督</label><input id="f_wtpl_g" type="text" placeholder="欢迎总督 {uname} 莅临直播间~"></div>
         </div>
-        <div class="tip">模板用 {uname} 代表观众昵称;清空某等级模板 = 该等级不欢迎</div>
+        <div class="tip">模板用 {uname} 代表观众昵称;清空某等级模板 = 该等级不欢迎
+          <button class="gray" style="padding:2px 10px; margin-left:8px" onclick="resetTemplates('welcome')">恢复默认模板</button></div>
         <h2 style="margin-top:14px">PK 播报</h2>
         <div class="row section">
           <div><label>PK 开关</label><select id="f_pk"><option value="true">开</option><option value="false">关</option></select></div>
@@ -143,7 +144,8 @@ small.hint { color:var(--dim); font-size:11px; }
           <div><label>结束</label><input id="f_pke" type="text"></div>
           <div></div>
         </div>
-        <div class="tip">占位符:{nth}第几次 {uname}对手 {fans}粉丝 {guards}舰长数 {guard_online}在线舰长 {supporters}助力人数 {score}榜单金额(米);{result}=胜负结果。榜单无数据时③④自动跳过</div>
+        <div class="tip">占位符:{nth}第几次 {uname}对手 {fans}粉丝 {guards}舰长数 {guard_online}在线舰长 {supporters}助力人数 {score}榜单金额(米);{result}=胜负结果。榜单无数据时③④自动跳过
+          <button class="gray" style="padding:2px 10px; margin-left:8px" onclick="resetTemplates('pk')">恢复默认模板</button></div>
       </div>
 
       <div class="card section">
@@ -203,6 +205,7 @@ small.hint { color:var(--dim); font-size:11px; }
             <label style="margin:0; color:var(--dim); font-size:12px;">查询冷却(秒)</label>
             <input id="f_bbqcool" type="number" min="0" style="width:60px">
             <button class="gray" onclick="loadGift()">刷新</button>
+            <button class="gray" onclick="resetTemplates('gift_stats')">恢复默认模板</button>
           </div>
           <div class="gift-cards">
             <div class="gcard"><small>收入(元)</small><b id="g_income">-</b></div>
@@ -419,6 +422,41 @@ async function saveConfig(){
     msg.textContent = '已保存' + (r.bot_restarted ? ',bot 已重启' : '');
   } catch(e) {
     msg.className='msg err'; msg.textContent = '失败: ' + e.message;
+  }
+}
+
+/* ── 恢复默认模板(从 /api/defaults 拉内置默认填入输入框,保存后生效)── */
+async function resetTemplates(section) {
+  try {
+    const d = await api('/api/defaults');
+    const sec = d[section] || {};
+    const fieldMap = {
+      pk: {
+        f_pks1: 'template_start1', f_pks2: 'template_start2',
+        f_pks3: 'template_start3', f_pks4: 'template_start4',
+        f_pke: 'template_end',
+      },
+      welcome: {
+        f_wtpl_n: 'template_normal', f_wtpl_c: 'template_captain',
+        f_wtpl_cmd: 'template_commander', f_wtpl_g: 'template_governor',
+      },
+    };
+    const fm = fieldMap[section];
+    if (!fm) {
+      // gift_stats:礼物播报文案在代码里,无模板输入框,仅提示
+      const msg = document.getElementById('savemsg');
+      if (msg) { msg.className='msg'; msg.textContent = '礼物播报文案为内置格式,暂无模板可改'; }
+      return;
+    }
+    for (const [inputId, fieldName] of Object.entries(fm)) {
+      const el = document.getElementById(inputId);
+      if (el && sec[fieldName] !== undefined) el.value = sec[fieldName];
+    }
+    const msg = document.getElementById('savemsg');
+    if (msg) { msg.className='msg ok'; msg.textContent = '已填入默认模板,请点「保存全部配置」生效'; }
+  } catch(e) {
+    const msg = document.getElementById('savemsg');
+    msg.className='msg err'; msg.textContent = '拉取默认模板失败: ' + e.message;
   }
 }
 

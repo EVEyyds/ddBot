@@ -34,7 +34,8 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from auth.credential import save_credential, validate_credential
 from auth.login import DONE, QrLoginSession, POLL_INTERVAL
-from config import config_from_dict, save_config
+from config import (config_from_dict, save_config, PKConfig, WelcomeConfig,
+                    GiftStatsConfig)
 from state import logs, status
 
 logger = logging.getLogger("ddbot.web")
@@ -124,6 +125,17 @@ async def api_config_get(x_token: Optional[str] = Header(default=None)):
     from llm.base import DEFAULT_PROMPT_SUFFIX
     data["llm_prompt_default"] = DEFAULT_PROMPT_SUFFIX
     return data
+
+
+@app.get("/api/defaults")
+async def api_defaults(x_token: Optional[str] = Header(default=None)):
+    """内置默认模板(恢复默认按钮用)——从 dataclass 默认值生成,不读用户配置。"""
+    _check_auth(x_token)
+    return {
+        "pk": asdict(PKConfig()),
+        "welcome": asdict(WelcomeConfig()),
+        "gift_stats": asdict(GiftStatsConfig()),
+    }
 
 
 @app.post("/api/config")
