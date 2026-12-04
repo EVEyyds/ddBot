@@ -270,15 +270,16 @@ class DanmakuClient:
         # PK 事件名多变(PK_BATTLE_PRE/START/START_NEW/PROCESS/SETTLE/
         # SETTLE_V2/END…),逐个注册不如通配:AsyncEvent 支持 __ALL__,
         # 这里只拦 PK_ 开头的,其余原样放行给已注册的处理器。
-        # 注意:__ALL__ 的 kwargs = {"name": 事件名, "data": [原始dict]}
-        # (data 是列表包装,必须取 [0];抓包脚本已验证此结构)
+        # 注意:__ALL__ 的 kwargs = {"name": 事件名, "data": (原始dict,)}
+        # ——data 是 tuple 包装(AsyncEvent.dispatch 里 args 是元组),
+        # 必须取 [0];实测复现确认,list 只是抓包脚本转存后的形态。
         @danmaku.on("__ALL__")
         async def _on_pk_any(kwargs: dict) -> None:
             name = str(kwargs.get("name", ""))
             if not name.upper().startswith("PK_"):
                 return
             payload = kwargs.get("data")
-            if isinstance(payload, list) and payload:
+            if isinstance(payload, (tuple, list)) and payload:
                 payload = payload[0]
             if not isinstance(payload, dict):
                 return
