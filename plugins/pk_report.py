@@ -47,6 +47,29 @@ def _fmt_wan(n: int) -> str:
     return str(n)
 
 
+def _walk_dicts(node, depth: int = 0):
+    """深度遍历报文树,产出所有 dict(防 B 站挪字段层级,2023→2026 已挪过一次)。"""
+    if depth > 8:
+        return
+    if isinstance(node, dict):
+        yield node
+        for v in node.values():
+            yield from _walk_dicts(v, depth + 1)
+    elif isinstance(node, (list, tuple)):
+        for v in node:
+            yield from _walk_dicts(v, depth + 1)
+
+
+def _find_first(data, keys, pred=None):
+    """在报文树里按 keys 顺序找第一个非空值(pred 可加过滤,如排除自己)。"""
+    for d in _walk_dicts(data):
+        for k in keys:
+            v = d.get(k)
+            if v and (pred is None or pred(v, d)):
+                return v
+    return None
+
+
 class PKReportPlugin:
     name = "pk_report"
 
@@ -57,6 +80,7 @@ class PKReportPlugin:
         self._credential = credential       # BotApp 装配时注入(与弹幕连接同凭据)
         self._in_pk = False                 # 状态机:防开始事件重复触发
         self._last_pk_id = 0                # 同一场 PK 只报一次开始
+        self._end_pending = None            # 结束播报收集窗:(deadline, (name, data))
         self._guard_cache: dict = {}        # opp_uid → (deadline, alive, score_yuan, have_score, supporters)
 
     # ── 生命周期 ─────────────────────────────────────────
@@ -97,31 +121,23 @@ class PKReportPlugin:
 
     async def _handle_start(self, name: str, data: dict) -> None:
         try:
-            inner = data.get("data") if isinstance(data.get("data"), dict) else {}
-            if not inner:
-                inner = data
-            pk_id = _safe_int(data.get("pk_id") or inner.get("pk_id") or 0)
+            pk_id = _find_first(data, ["pk_id", "pkID"])
+            pk_id = _safe_int(pk_id)
             if pk_id and pk_id == self._last_pk_id:
                 return   # 同一场的重复开始事件(断线重连重推)
             self._last_pk_id = pk_id
 
-            # 对手信息:PRE_NEW 在 inner 顶层;START 老格式在 match_info.init_info
-            opp_name = str(inner.get("uname") or "")
-            opp_uid = _safe_int(inner.get("uid") or 0)
-            opp_room = _safe_int(inner.get("room_id") or 0)
-            if not opp_name:
-                match_info = inner.get("match_info") or {}
-                init_info = (match_info.get("init_info")
-                             or inner.get("init_info") or {})
-                opp_name = str(init_info.get("anchor_name")
-                               or init_info.get("uname") or "")
-                opp_uid = _safe_int(init_info.get("uid") or 0) or opp_uid
-                opp_room = _safe_int(init_info.get("room_id") or 0) or opp_room
+            # 对手信息:层级随版本变(2023 在 data.top / match_info.init_info,
+            # 2026 又挪),直接报文树递归找——哪层都能命中
+            opp_name = str(_find_first(data, ["uname", "anchor_name"]) or "")
+            opp_uid = _safe_int(_find_first(data, ["uid", "opp_uid"]) or 0)
+            opp_room = _safe_int(_find_first(data, ["room_id", "roomid"]) or 0)
 
             if not opp_name and not opp_uid:
-                # PRE_NEW(pk_id 已记)却无对手信息:不播报也不算失败
-                logger.info("[PK] 开始事件无对手信息(%s),跳过播报: %s",
-                            name, str(data)[:150])
+                # 找不到对手:原始报文落日志(供结构变更时排查)
+                logger.warning(
+                    "[PK] 开始事件无对手信息(%s pk_id=%s),原始报文: %s",
+                    name, pk_id, str(data)[:800])
                 return
             opp_name = opp_name or "对面主播"
 
@@ -179,31 +195,62 @@ class PKReportPlugin:
         except Exception as exc:  # noqa: BLE001
             logger.error("PK 开始播报异常: %r", exc)
 
-    # ── 结束播报 ─────────────────────────────────────────
+    # ── 结束播报(SETTLE/SETTLE_V2/END 会连来多条,收集 1.5s 合并只播一条)──
 
     async def _handle_end(self, name: str, data: dict) -> None:
+        """收集 1.5 秒窗口内的结束事件,只播信息最全的一条。
+
+        并发安全:同一场 PK 的 SETTLE/SETTLE_V2 几乎同时到达,
+        用窗口期"谁信息全归谁"合并,首个到达者负责 1.5s 后统一落播。
+        """
         try:
-            inner = data.get("data") if isinstance(data.get("data"), dict) else {}
-            if not inner:
-                inner = data
-            result_type = _safe_int(inner.get("result_type") or 0)
+            now = time.monotonic()
+            pending = self._end_pending
+            if pending is None or now - pending[0] > 1.5:
+                # 新窗口(或旧窗已过期):接管
+                self._end_pending = (now, (name, data))
+                pending = self._end_pending
+            else:
+                # 同窗口:信息全的优先(有 result_type 的胜过全 0 的)
+                self._end_pending = (pending[0],
+                                     self._better_end(pending[1], (name, data)))
+                return   # 后到者不落播,由首达者统一处理
+            # 首达者:等 1.5 秒收集完再落播
+            await asyncio.sleep(1.5)
+            if self._end_pending is not None:
+                final = self._end_pending[1]
+                self._end_pending = None
+                await self._flush_end(final)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("PK 结束播报异常: %r", exc)
+
+    def _better_end(self, old, new):
+        """两选一:有 result_type 非零的优先;否则字段多的优先。"""
+        def richness(item):
+            name, d = item
+            rt = _safe_int(_find_first(d, ["result_type"]) or 0)
+            return (1 if rt else 0, len(str(d)))
+        return new if richness(new) > richness(old) else old
+
+    async def _flush_end(self, item) -> None:
+        name, data = item
+        try:
+            # result_type/score 递归找(层级随版本变)
+            result_type = _safe_int(_find_first(data, ["result_type"]) or 0)
             if result_type == 2:
                 result = "胜利！"
             elif result_type == 1:
                 result = "对方获胜"
             else:
                 result = "PK结束"      # -1/0 平局或异常
-            # 得分:SETTLE_V2 在 result_info.total_score;老格式 init_info.votes
-            score = 0
-            result_info = inner.get("result_info") or {}
-            score = (_safe_int(result_info.get("total_score"))
-                     or _safe_int(inner.get("votes"))
-                     or _safe_int((inner.get("init_info") or {}).get("votes")))
+            # 得分:total_score / votes / pk_votes 多候选递归
+            score = _safe_int(_find_first(
+                data, ["total_score", "pk_votes", "votes"]) or 0)
             tpl = self._cfg.pk.template_end
             text = tpl.replace("{result}", result).replace("{score}", str(score))
             text = text.strip()[:_MAX_LEN]
             if text:
-                logger.info("[PK结束] %s %s分 → %s", result, score, text)
+                logger.info("[PK结束] %s %s分 (%s) → %s", result, score, name, text)
                 self._outbound.put(OutboundMessage(
                     text=text, reply_uid=None, source="pk_report"))
         except Exception as exc:  # noqa: BLE001

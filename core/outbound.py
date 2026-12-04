@@ -36,9 +36,9 @@ _AT_PATTERN = re.compile(r"@\S+")
 _BREAK_CHARS = "。！？!?;；,，、…~～"
 
 #: 发弹幕接口的风控/冷却错误码(B 站 msg/send)
-#: -10030 弹幕发送过快; 10030 同义; -509 禁言/风控
-#: -400 花式拦截(参数看着对但服务端拒收); -404 部分风控场景也用
-_RATE_LIMIT_CODES = {-10030, 10030, -509, -400}
+#: -10030/10030 弹幕发送过快; 10031 频率过快(实测 2026-12 PK 连发场景)
+#: -509 禁言/风控; -400 花式拦截(参数看着对但服务端拒收); -404 部分风控场景也用
+_RATE_LIMIT_CODES = {-10030, 10030, 10031, -509, -400}
 
 #: 风控退避参数
 _RISK_BACKOFF_BASE = 3.0     # 首次被拦后至少等这么久
@@ -77,7 +77,7 @@ def _is_rate_limited(exc: Exception) -> bool:
     if isinstance(exc, ResponseCodeException):
         return exc.code in _RATE_LIMIT_CODES
     err = str(exc)
-    return ("10030" in err or "弹幕发送过快" in err
+    return ("10030" in err or "10031" in err or "弹幕发送过快" in err
             or "发送过快" in err or "频率" in err)
 
 
