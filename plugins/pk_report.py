@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 
 from core.outbound import OutboundMessage
@@ -81,6 +82,7 @@ class PKReportPlugin:
         self._in_pk = False                 # 状态机:防开始事件重复触发
         self._last_pk_id = 0                # 同一场 PK 只报一次开始
         self._end_pending = None            # 结束播报收集窗:(deadline, (name, data))
+        self._last_opp_name = ""            # 本场对手名(结束播报 {uname} 用)
         self._guard_cache: dict = {}        # opp_uid → (deadline, alive, score_yuan, have_score, supporters)
 
     # ── 生命周期 ─────────────────────────────────────────
@@ -140,6 +142,7 @@ class PKReportPlugin:
                     name, pk_id, str(data)[:800])
                 return
             opp_name = opp_name or "对面主播"
+            self._last_opp_name = opp_name
 
             # 匹配次数(持久化,第几次)
             nth = 1
@@ -235,7 +238,8 @@ class PKReportPlugin:
     async def _flush_end(self, item) -> None:
         name, data = item
         try:
-            # result_type/score 递归找(层级随版本变)
+            # 只播胜负,不播分数:SETTLE_V2 的 total_score 是双方分差(可负),
+            # 不是单方得分,播出来必然误导(2026-12 用户定稿:结束只报结果)
             result_type = _safe_int(_find_first(data, ["result_type"]) or 0)
             if result_type == 2:
                 result = "胜利！"
@@ -243,14 +247,15 @@ class PKReportPlugin:
                 result = "对方获胜"
             else:
                 result = "PK结束"      # -1/0 平局或异常
-            # 得分:total_score / votes / pk_votes 多候选递归
-            score = _safe_int(_find_first(
-                data, ["total_score", "pk_votes", "votes"]) or 0)
-            tpl = self._cfg.pk.template_end
-            text = tpl.replace("{result}", result).replace("{score}", str(score))
+            text = str(self._cfg.pk.template_end)
+            text = (text.replace("{result}", result)
+                        .replace("{uname}", self._last_opp_name))
+            # 兼容旧配置遗留的 {score}(分数已不再播报):清掉未替换的占位符
+            text = re.sub(r"\{[a-zA-Z_]+\}", "", text)
+            text = re.sub(r"\s+", " ", text).strip()
             text = text.strip()[:_MAX_LEN]
             if text:
-                logger.info("[PK结束] %s %s分 (%s) → %s", result, score, name, text)
+                logger.info("[PK结束] %s (%s) → %s", result, name, text)
                 self._outbound.put(OutboundMessage(
                     text=text, reply_uid=None, source="pk_report"))
         except Exception as exc:  # noqa: BLE001

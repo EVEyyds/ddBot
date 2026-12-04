@@ -58,7 +58,7 @@ pk:
   template_start2: "对手阵容：{guards}舰长，{fans}粉丝"
   template_start3: "对面舰长{guard_online}人在线巡航"
   template_start4: "{supporters}位观众助力，礼物累计{score}米！"
-  template_end: "{result} 得分{score}"   # {result}=胜利!/对方获胜/PK结束
+  template_end: "{result}"   # {result}=胜利!/对方获胜/PK结束(可加{uname}对手名;不播分数)
   query_timeout_seconds: 5    # 对手信息单接口超时(秒)
   guard_cache_seconds: 600    # 在线大航海/榜单缓存(秒)
   score_per_yuan: 10          # 高能榜 score→元(1贡献=0.1元)

@@ -112,7 +112,7 @@ class PKConfig:
     template_start2: str = "对手阵容：{guards}舰长，{fans}粉丝"
     template_start3: str = "对面舰长{guard_online}人在线巡航"
     template_start4: str = "{supporters}位观众助力，礼物累计{score}米！"
-    template_end: str = "{result} 得分{score}"   # {result}胜利!/对方获胜 {score}得分
+    template_end: str = "{result}"   # {result}=胜利!/对方获胜/PK结束(可加{uname}对手名;不播分数:total_score是分差,会误导)
     query_timeout_seconds: float = 5.0   # 对手信息单接口超时(秒)
     guard_cache_seconds: float = 600.0   # 在线大航海/榜单缓存(秒),防翻页轰炸
     score_per_yuan: float = 10.0         # 高能榜 score→元 换算(1贡献=0.1元)
