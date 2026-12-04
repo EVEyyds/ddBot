@@ -83,6 +83,7 @@ class PKReportPlugin:
         self._last_pk_id = 0                # 同一场 PK 只报一次开始
         self._end_pending = None            # 结束播报收集窗:(deadline, (name, data))
         self._last_opp_name = ""            # 本场对手名(结束播报 {uname} 用)
+        self._last_opp_room = 0             # 本场对手房间号(结束判我方/对方用)
         self._guard_cache: dict = {}        # opp_uid → (deadline, alive, score_yuan, have_score, supporters)
 
     # ── 生命周期 ─────────────────────────────────────────
@@ -143,6 +144,7 @@ class PKReportPlugin:
                 return
             opp_name = opp_name or "对面主播"
             self._last_opp_name = opp_name
+            self._last_opp_room = opp_room   # 结束判定我方/对方用(真实房间号)
 
             # 匹配次数(持久化,第几次)
             nth = 1
@@ -240,26 +242,63 @@ class PKReportPlugin:
         try:
             # 只播胜负,不播分数:SETTLE_V2 的 total_score 是双方分差(可负),
             # 不是单方得分,播出来必然误导(2026-12 用户定稿:结束只报结果)
-            result_type = _safe_int(_find_first(data, ["result_type"]) or 0)
-            if result_type == 2:
-                result = "胜利！"
-            elif result_type == 1:
-                result = "对方获胜"
-            else:
-                result = "PK结束"      # -1/0 平局或异常
+            result = self._judge_result(data)
             text = str(self._cfg.pk.template_end)
             text = (text.replace("{result}", result)
                         .replace("{uname}", self._last_opp_name))
             # 兼容旧配置遗留的 {score}(分数已不再播报):清掉未替换的占位符
             text = re.sub(r"\{[a-zA-Z_]+\}", "", text)
             text = re.sub(r"\s+", " ", text).strip()
-            text = text.strip()[:_MAX_LEN]
+            text = text[:_MAX_LEN]
             if text:
                 logger.info("[PK结束] %s (%s) → %s", result, name, text)
                 self._outbound.put(OutboundMessage(
                     text=text, reply_uid=None, source="pk_report"))
         except Exception as exc:  # noqa: BLE001
             logger.error("PK 结束播报异常: %r", exc)
+
+    def _judge_result(self, data: dict) -> str:
+        """胜负判定,两级来源:
+        1) SETTLE(_V2/USER) 的 result_type:2=我方胜 1=对方胜 -1=平
+        2) PK_BATTLE_END 无 result_type,但有双方票数(init_info/match_info
+           .votes)——init 是发起方不固定是我方,须拿 room_id 与自己房间号
+           比对后比大小(口径参考 tofu-danmaku PKDataCollector)"""
+        result_type = _safe_int(_find_first(data, ["result_type"]) or 0)
+        if result_type == 2:
+            return "胜利！"
+        if result_type == 1:
+            return "对方获胜"
+        if result_type == -1:
+            return "平局"
+        # result_type 缺失/为 0(典型是 PK_BATTLE_END):双方票数比大小
+        init_info = match_info = None
+        for d in _walk_dicts(data):
+            if isinstance(d.get("init_info"), dict):
+                init_info = d["init_info"]
+            if isinstance(d.get("match_info"), dict):
+                match_info = d["match_info"]
+        if init_info is not None and match_info is not None:
+            my_room = _safe_int(self._cfg.bot.room_id)
+            init_votes = _safe_int(init_info.get("votes"))
+            match_votes = _safe_int(match_info.get("votes"))
+            init_room = _safe_int(init_info.get("room_id"))
+            match_room = _safe_int(match_info.get("room_id"))
+            opp_room = _safe_int(getattr(self, "_last_opp_room", 0))
+            # init 是发起方,不固定是我方:config 房间号可能是短号,
+            # 故同时拿"开始事件记下的对手真实房间号"双向比对
+            if init_room == my_room or (opp_room and init_room != opp_room):
+                my_votes, opp_votes = init_votes, match_votes   # init=我方
+            elif match_room == my_room or (opp_room and match_room == opp_room):
+                my_votes, opp_votes = match_votes, init_votes   # match=我方
+            else:
+                my_votes, opp_votes = match_votes, init_votes   # 默认 init=对方
+            if my_votes > opp_votes:
+                return "胜利！"
+            if my_votes < opp_votes:
+                return "对方获胜"
+            if my_votes == opp_votes and my_votes > 0:
+                return "平局"
+        return "PK结束"
 
     # ── 对手数据查询 ─────────────────────────────────────
 
